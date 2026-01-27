@@ -1,0 +1,11 @@
+[package]
+name = "notifications_v2"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+chrono = {version= "0.4.43", features = ["serde"]}
+mongodb = "3.5.0"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_with = "3.16.1"
+tokio = "1.49.0"
