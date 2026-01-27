@@ -1,4 +1,6 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use anyhow::Result;
+use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
+use mongodb::bson::oid::ObjectId;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -11,9 +13,9 @@ enum NotificationJobStatus {
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-struct NotificationJob {
+pub struct NotificationJob {
     #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
-    id: String,
+    id: Option<ObjectId>,
     user: ObjectId,
     scheduled_time: DateTime<Utc>,
     local_date: NaiveDate,
@@ -23,12 +25,13 @@ struct NotificationJob {
 
 impl NotificationJob {
     pub fn new(
-        user: String,
+        user: ObjectId,
         scheduled_time: DateTime<Utc>,
         local_date: NaiveDate,
         timezone_when_scheduled: String,
     ) -> Self {
         Self {
+            id: None,
             user,
             scheduled_time,
             local_date,
@@ -46,6 +49,29 @@ impl NotificationJob {
     }
 }
 
+/**
+ * NOTE(@broar): The nested structure is super easy to do in JS, but doing
+ *   it in rust is a different story. Had I used rust from the start I would
+ *   have made my db structure more flat. Here's a Typescript example of what
+ *   this should be (in case you struggle with the nested serde structs)
+ *
+ *   {
+ *     id: ObjectId,
+ *     settings: {
+ *       pushTokens: str[],
+ *       timezone: str,
+ *       notifications: {
+ *         random: {
+ *           start: { hours: int, minutes: int },
+ *           period_hours: int,
+ *           snooze_limit?: int,
+ *           snooze_duration?: int
+ *         }
+ *       }
+ *     }
+ *   }
+ */
+
 #[derive(Serialize, Deserialize, Debug)]
 pub struct TimeOfDay {
     pub hours: u32,
@@ -54,7 +80,7 @@ pub struct TimeOfDay {
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-struct RandomNotificationSettings {
+pub struct RandomNotificationSettings {
     start: TimeOfDay,
     period_hours: u32,
     active: bool,
@@ -64,22 +90,72 @@ struct RandomNotificationSettings {
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-struct NotificationSettings {
+pub struct NotificationSettings {
     random: RandomNotificationSettings,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-struct UserSettings {
+pub struct UserSettings {
     notifications: NotificationSettings,
-    pushTokens: Vec<String>,
+    push_tokens: Vec<String>,
     timezone: String,
 }
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
-struct User {
+pub struct User {
     #[serde(rename = "_id")]
-    _id: ObjectId,
+    id: ObjectId,
     settings: UserSettings,
+}
+
+impl User {
+    pub fn timezone(&self) -> &str {
+        &self.settings.timezone
+    }
+
+    pub fn start_time(&self) -> Result<NaiveTime> {
+        let TimeOfDay { hours, minutes } = self.settings.notifications.random.start;
+        let time = format!("{}:{}", hours, minutes);
+        let parsed_time = NaiveTime::parse_from_str(&time, "%h:%m")?;
+
+        Ok(parsed_time)
+    }
+
+    pub fn end_time(&self) -> Result<NaiveTime> {
+        let start_time = self.start_time()?;
+        let period_end = self.settings.notifications.random.period_hours;
+
+        Ok(start_time + Duration::minutes(i64::from(period_end)))
+    }
+
+    pub fn window(&self) -> Duration {
+        let RandomNotificationSettings {
+            snooze_limit,
+            snooze_duration,
+            ..
+        } = self.settings.notifications.random;
+
+        let window =
+            if let (Some(snooze_limit), Some(snooze_duration)) = (snooze_limit, snooze_duration) {
+                snooze_limit * snooze_duration
+            } else {
+                60
+            };
+
+        Duration::minutes(i64::from(window))
+    }
+
+    pub fn step(&self) -> Duration {
+        let RandomNotificationSettings {
+            snooze_duration, ..
+        } = self.settings.notifications.random;
+
+        if let Some(step) = snooze_duration {
+            Duration::minutes(i64::from(step))
+        } else {
+            Duration::minutes(10)
+        }
+    }
 }
