@@ -3,49 +3,44 @@ use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use mongodb::bson::oid::ObjectId;
 use serde::{Deserialize, Serialize};
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-enum NotificationJobStatus {
+enum NotificationStatus {
     Pending,
     Completed,
     Cancelled,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
-pub struct NotificationJob {
+pub struct Notification {
     #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
     id: Option<ObjectId>,
     user: ObjectId,
     scheduled_time: DateTime<Utc>,
     local_date: NaiveDate,
     timezone_when_scheduled: String,
-    status: NotificationJobStatus,
+    status: NotificationStatus,
 }
 
-impl NotificationJob {
-    pub fn new(
-        user: ObjectId,
-        scheduled_time: DateTime<Utc>,
-        local_date: NaiveDate,
-        timezone_when_scheduled: String,
-    ) -> Self {
+impl Notification {
+    pub fn new(user: &User, scheduled_time: DateTime<Utc>) -> Self {
         Self {
             id: None,
-            user,
+            user: user.id(),
             scheduled_time,
-            local_date,
-            timezone_when_scheduled,
-            status: NotificationJobStatus::Pending,
+            local_date: user.local_date(),
+            timezone_when_scheduled: String::from(user.timezone()),
+            status: NotificationStatus::Pending,
         }
     }
 
     pub fn complete(&mut self) {
-        self.status = NotificationJobStatus::Completed;
+        self.status = NotificationStatus::Completed;
     }
 
     pub fn cancel(&mut self) {
-        self.status = NotificationJobStatus::Cancelled;
+        self.status = NotificationStatus::Cancelled;
     }
 }
 
@@ -108,9 +103,16 @@ pub struct User {
     #[serde(rename = "_id")]
     id: ObjectId,
     settings: UserSettings,
+
+    // --- Fields added by MongoDB aggregation ---
+    user_local_date: NaiveDate,
 }
 
 impl User {
+    pub fn id(&self) -> ObjectId {
+        self.id
+    }
+
     pub fn timezone(&self) -> &str {
         &self.settings.timezone
     }
@@ -157,5 +159,23 @@ impl User {
         } else {
             Duration::minutes(10)
         }
+    }
+
+    pub fn local_date(&self) -> NaiveDate {
+        self.user_local_date
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Study {
+    #[serde(rename = "_id")]
+    id: ObjectId,
+    name: String,
+}
+
+impl Study {
+    pub fn id(&self) -> ObjectId {
+        self.id
     }
 }

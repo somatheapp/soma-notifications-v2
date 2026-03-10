@@ -43,4 +43,4 @@ pub async fn setup_clean_database() -> DatabaseContext {
     ctx
 }
 
-pub async fn seed_users(ctx: &DatabaseContext, user: &User) {}
+pub async fn seed_users(_ctx: &DatabaseContext, _user: &User) {}
