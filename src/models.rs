@@ -97,6 +97,16 @@ pub struct UserSettings {
     timezone: String,
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct StudyEnrollment {
+    #[serde(rename = "_id")]
+    pub id: ObjectId,
+    pub study: ObjectId,
+    pub enroll_date: DateTime<Utc>,
+    pub unenroll_date: Option<DateTime<Utc>>,
+}
+
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct User {
@@ -105,7 +115,43 @@ pub struct User {
     settings: UserSettings,
 
     // --- Fields added by MongoDB aggregation ---
+    #[serde(with = "local_date_format")]
     user_local_date: NaiveDate,
+
+    // --- Fields useful for testing ---
+    // NOTE(@broarr): This is not a vector because the aggregate pipeline unwinds
+    //   the `studyEnrollments` field when looking things up. I'd have to add an
+    //   additional aggregation step to recombine everything if this were a Vec.
+    //   Since this is only used in test, I don't care about the shape too much
+    //
+    //   This is marked optional as another testing crutch. I want study enrollments
+    //   to test the aggregate pipeline, but I don't want to clutter the production
+    //   code with the `Default` implementation of a struct that doesn't matter
+    #[cfg_attr(test, serde(default))]
+    study_enrollments: Option<StudyEnrollment>,
+}
+
+mod local_date_format {
+    use chrono::NaiveDate;
+    use serde::{self, Deserialize, Deserializer, Serializer};
+
+    const FORMAT: &str = "%Y-%m-%d";
+
+    pub fn serialize<S>(date: &NaiveDate, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        let s = format!("{}", date.format(FORMAT));
+        serializer.serialize_str(&s)
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<NaiveDate, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let s = String::deserialize(deserializer)?;
+        NaiveDate::parse_from_str(&s, FORMAT).map_err(serde::de::Error::custom)
+    }
 }
 
 impl User {
