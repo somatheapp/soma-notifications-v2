@@ -1,7 +1,7 @@
 use anyhow::Result;
 use notifications_v2::{
     db::{DatabaseContext, NotificationStore, UserStore},
-    models::{Notification, NotificationStatus},
+    models::notification::{Notification, NotificationStatus},
     scheduler::{NotificationScheduler, RandomWindowScheduler},
 };
 use std::env;
@@ -17,7 +17,7 @@ where
     T: NotificationScheduler,
 {
     let users = ctx
-        .find_many_unscheduled_users(&study_name, notification_count)
+        .find_many_unscheduled_users(study_name, notification_count)
         .await?;
 
     for user in users {

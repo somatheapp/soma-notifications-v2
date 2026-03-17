@@ -1,5 +1,5 @@
 use crate::{
-    models::User,
+    models::user::User,
     scheduler::{
         clock::{Clock, SystemClock},
         selector::{DateSelector, RandomSelector},

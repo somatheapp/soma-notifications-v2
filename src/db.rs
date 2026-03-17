@@ -1,4 +1,4 @@
-use crate::models::{Notification, Study, User};
+use crate::models::{notification::Notification, study::Study, user::User};
 use anyhow::Result;
 use futures_util::{stream::StreamExt, TryStreamExt};
 use mongodb::{
@@ -52,7 +52,7 @@ impl UserStore for DatabaseContext {
             .find_one(doc! { "name": study_name })
             .await?
             .ok_or_else(|| anyhow::anyhow!("Study '{}' not found", study_name))?;
-        let study_id = study.id();
+        let study_id = study.id;
 
         let pipeline = [
             // 1. Flatten study enrollments so elements instead of an array

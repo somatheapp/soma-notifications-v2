@@ -3,7 +3,7 @@ use expo_push_notification_client::ExpoPushTicket;
 use mongodb::bson::oid::ObjectId;
 use notifications_v2::{
     db::{DatabaseContext, NotificationStore, UserStore},
-    models::NotificationStatus,
+    models::notification::NotificationStatus,
     push_service::{ExpoPushService, PushService},
 };
 use std::env;

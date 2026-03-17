@@ -1,4 +1,4 @@
-use crate::models::Notification;
+use crate::models::notification::Notification;
 use anyhow::Result;
 use expo_push_notification_client::{Expo, ExpoClientOptions, ExpoPushTicket};
 
