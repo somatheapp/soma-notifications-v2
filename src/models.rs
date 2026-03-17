@@ -2,25 +2,41 @@ use anyhow::Result;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
 use mongodb::bson::oid::ObjectId;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
-enum NotificationStatus {
+pub enum NotificationStatus {
     Pending,
+    InFlight,
     Completed,
     Cancelled,
+    Failed,
+}
+
+impl fmt::Display for NotificationStatus {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            NotificationStatus::Pending => write!(f, "pending"),
+            NotificationStatus::InFlight => write!(f, "in-flight"),
+            NotificationStatus::Completed => write!(f, "completed"),
+            NotificationStatus::Cancelled => write!(f, "cancelled"),
+            NotificationStatus::Failed => write!(f, "failed"),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Notification {
     #[serde(rename = "_id", skip_serializing_if = "Option::is_none")]
-    id: Option<ObjectId>,
-    user: ObjectId,
-    scheduled_time: DateTime<Utc>,
-    local_date: NaiveDate,
-    timezone_when_scheduled: String,
-    status: NotificationStatus,
+    pub id: Option<ObjectId>,
+    pub user: ObjectId,
+    pub scheduled_time: DateTime<Utc>,
+    pub local_date: NaiveDate,
+    pub timezone_when_scheduled: String,
+    pub status: NotificationStatus,
+    pub ticket: Option<String>,
 }
 
 impl Notification {
@@ -32,15 +48,8 @@ impl Notification {
             local_date: user.local_date(),
             timezone_when_scheduled: String::from(user.timezone()),
             status: NotificationStatus::Pending,
+            ticket: None,
         }
-    }
-
-    pub fn complete(&mut self) {
-        self.status = NotificationStatus::Completed;
-    }
-
-    pub fn cancel(&mut self) {
-        self.status = NotificationStatus::Cancelled;
     }
 }
 
@@ -100,11 +109,10 @@ pub struct UserSettings {
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct StudyEnrollment {
-    #[serde(rename = "_id")]
-    pub id: ObjectId,
     pub study: ObjectId,
     pub enroll_date: DateTime<Utc>,
     pub unenroll_date: Option<DateTime<Utc>>,
+    pub app_id: ObjectId,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

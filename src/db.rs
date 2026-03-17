@@ -3,45 +3,43 @@ use anyhow::Result;
 use futures_util::stream::StreamExt;
 use mongodb::{
     bson::{doc, oid::ObjectId},
-    options::ClientOptions,
+    options::{ClientOptions, ReturnDocument},
     Client, Database,
 };
-use std::env;
 
 pub struct DatabaseContext {
-    pub client: Client,
-    pub database: Database,
+    database: Database,
 }
 
 impl DatabaseContext {
-    pub async fn init() -> Result<Self> {
-        let uri = env::var("MONGODB_URI").unwrap_or_else(|_| "mongodb://localhost:27017".into());
-
+    pub async fn new(uri: &str, db_name: &str) -> Result<Self> {
         let mut client_options = ClientOptions::parse(uri).await?;
         client_options.app_name = Some("notifications_v2".to_string());
 
         let client = Client::with_options(client_options.clone())?;
-        let database_name = client_options
-            .default_database
-            .clone()
-            .unwrap_or_else(|| env::var("MONGODB_DB_NAME").unwrap_or_else(|_| "soma".to_string()));
-        let database = client.database(&database_name);
+        let database = client.database(db_name);
 
-        Ok(Self { client, database })
+        Ok(Self { database })
     }
 }
 
 #[allow(async_fn_in_trait)]
 pub trait UserStore {
-    async fn find_users_needing_schedule(
+    async fn find_many_unscheduled_users(
         &self,
         study_name: &str,
         expected_count: i64,
     ) -> Result<Vec<User>>;
+    async fn find_user(&self, oid: &ObjectId) -> Result<Option<User>>;
 }
 
 impl UserStore for DatabaseContext {
-    async fn find_users_needing_schedule(
+    async fn find_user(&self, oid: &ObjectId) -> Result<Option<User>> {
+        let users_collection = self.database.collection::<User>("users");
+        Ok(users_collection.find_one(doc! { "_id": oid }).await?)
+    }
+
+    async fn find_many_unscheduled_users(
         &self,
         study_name: &str,
         expected_count: i64,
@@ -93,7 +91,7 @@ impl UserStore for DatabaseContext {
             },
             // 3. Find all notifications for the current day
             doc! {
-                "lookup": {
+                "$lookup": {
                     "from": "notifications",
                     "let": {
                         "u_id":"$_id",
@@ -145,31 +143,70 @@ impl UserStore for DatabaseContext {
 
 #[allow(async_fn_in_trait)]
 pub trait NotificationStore {
-    async fn cancel_mismatched_jobs(&self, user_id: ObjectId, correct_tz: &str) -> Result<()>;
-    async fn bulk_insert_jobs(&self, notifications: Vec<Notification>) -> Result<()>;
+    async fn find_notification(&self, oid: &ObjectId) -> Result<Option<Notification>>;
+    async fn update_notification(&self, notification: &Notification) -> Result<()>;
+    async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()>;
+    async fn find_one_pending_notification(&self) -> Result<Option<Notification>>;
 }
 
 impl NotificationStore for DatabaseContext {
-    async fn cancel_mismatched_jobs(&self, user_id: ObjectId, correct_tz: &str) -> Result<()> {
+    async fn find_notification(&self, oid: &ObjectId) -> Result<Option<Notification>> {
         let notifications_collection = self.database.collection::<Notification>("notifications");
+        let result = notifications_collection
+            .find_one(doc! { "_id": oid })
+            .await?;
+        Ok(result)
+    }
 
-        let filter = doc! {
-            "$match": {
-                "user": { "$eq": user_id },
-                "timezone_when_scheduled": { "$neq": correct_tz }
-            }
-        };
-        let update = doc! { "$set": { "status": "cancelled" } };
-
-        notifications_collection.update_many(filter, update).await?;
-
+    async fn update_notification(&self, notification: &Notification) -> Result<()> {
+        let notifications_collection = self.database.collection::<Notification>("notifications");
+        notifications_collection
+            .replace_one(doc! { "_id": notification.id }, notification)
+            .await?;
         Ok(())
     }
-    async fn bulk_insert_jobs(&self, notifications: Vec<Notification>) -> Result<()> {
+
+    async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()> {
         let notifications_collection = self.database.collection::<Notification>("notifications");
 
         notifications_collection.insert_many(notifications).await?;
 
         Ok(())
+    }
+
+    async fn find_one_pending_notification(&self) -> Result<Option<Notification>> {
+        let notifications_collection = self.database.collection::<Notification>("notifications");
+
+        let result = notifications_collection
+            .find_one_and_update(
+                doc! {
+                    "$or": [
+                        {
+                            "status": "pending",
+                            "scheduled_time": { "$lte": "$$NOW"}
+                        },
+                        {
+                            "status": "in-flight",
+                            "lease_time": {
+                                "$lt": {
+                                    "$dateSubtract": "$$NOW",
+                                    "unit": "minute",
+                                    "amount": 5
+                                }
+                            }
+                        }
+                    ]
+                },
+                vec![doc! {
+                    "$set": {
+                        "status": "in-flight",
+                        "lease_time": "$$NOW",
+                    }
+                }],
+            )
+            .return_document(ReturnDocument::After)
+            .await?;
+
+        Ok(result)
     }
 }
