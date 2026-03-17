@@ -4,13 +4,13 @@ use mongodb::bson::oid::ObjectId;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum NotificationStatus {
     Pending,
     InFlight,
     Completed,
-    Cancelled,
+    Canceled,
     Failed,
 }
 
@@ -20,7 +20,7 @@ impl fmt::Display for NotificationStatus {
             NotificationStatus::Pending => write!(f, "pending"),
             NotificationStatus::InFlight => write!(f, "in-flight"),
             NotificationStatus::Completed => write!(f, "completed"),
-            NotificationStatus::Cancelled => write!(f, "cancelled"),
+            NotificationStatus::Canceled => write!(f, "cancelled"),
             NotificationStatus::Failed => write!(f, "failed"),
         }
     }
@@ -217,6 +217,10 @@ impl User {
 
     pub fn local_date(&self) -> NaiveDate {
         self.user_local_date
+    }
+
+    pub fn push_tokens(&self) -> Vec<String> {
+        self.settings.push_tokens.clone()
     }
 }
 

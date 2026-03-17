@@ -1,20 +1,20 @@
 use crate::models::Notification;
 use anyhow::Result;
-use expo_push_notification_client::{Expo, ExpoClientOptions, ExpoPushMessage, ExpoPushTicket};
+use expo_push_notification_client::{Expo, ExpoClientOptions, ExpoPushTicket};
 
 #[allow(async_fn_in_trait)]
 pub trait PushService {
-    async fn send(&self, token: &str, payload: &Notification) -> Result<ExpoPushTicket>;
+    async fn send(&self, token: Vec<String>, payload: &Notification) -> Result<ExpoPushTicket>;
 }
 
 pub struct ExpoPushService {
-    expo: Expo,
+    _expo: Expo,
 }
 
 impl ExpoPushService {
-    fn new(access_token: &str) -> Self {
+    pub fn new(access_token: &str) -> Self {
         ExpoPushService {
-            expo: Expo::new(ExpoClientOptions {
+            _expo: Expo::new(ExpoClientOptions {
                 access_token: Some(String::from(access_token)),
             }),
         }
@@ -22,7 +22,7 @@ impl ExpoPushService {
 }
 
 impl PushService for ExpoPushService {
-    async fn send(&self, token: &str, payload: &Notification) -> Result<ExpoPushTicket> {
+    async fn send(&self, _token: Vec<String>, _payload: &Notification) -> Result<ExpoPushTicket> {
         todo!("Implement the send logic for the notification")
     }
 }

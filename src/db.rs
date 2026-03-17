@@ -1,13 +1,14 @@
 use crate::models::{Notification, Study, User};
 use anyhow::Result;
-use futures_util::stream::StreamExt;
+use futures_util::{stream::StreamExt, TryStreamExt};
 use mongodb::{
-    bson::{doc, oid::ObjectId},
-    options::{ClientOptions, ReturnDocument},
+    bson::{self, doc, oid::ObjectId},
+    options::{ClientOptions, ReplaceOneModel, ReturnDocument, WriteModel},
     Client, Database,
 };
 
 pub struct DatabaseContext {
+    client: Client,
     database: Database,
 }
 
@@ -19,7 +20,7 @@ impl DatabaseContext {
         let client = Client::with_options(client_options.clone())?;
         let database = client.database(db_name);
 
-        Ok(Self { database })
+        Ok(Self { client, database })
     }
 }
 
@@ -143,35 +144,21 @@ impl UserStore for DatabaseContext {
 
 #[allow(async_fn_in_trait)]
 pub trait NotificationStore {
-    async fn find_notification(&self, oid: &ObjectId) -> Result<Option<Notification>>;
-    async fn update_notification(&self, notification: &Notification) -> Result<()>;
-    async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()>;
+    async fn find_one_notification(&self, oid: &ObjectId) -> Result<Option<Notification>>;
     async fn find_one_pending_notification(&self) -> Result<Option<Notification>>;
+    async fn find_many_notifications_by_user(&self, user: &User) -> Result<Vec<Notification>>;
+    async fn update_one_notification(&self, notification: &Notification) -> Result<()>;
+    async fn update_many_notifications(&self, notifications: Vec<Notification>) -> Result<()>;
+    async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()>;
 }
 
 impl NotificationStore for DatabaseContext {
-    async fn find_notification(&self, oid: &ObjectId) -> Result<Option<Notification>> {
+    async fn find_one_notification(&self, oid: &ObjectId) -> Result<Option<Notification>> {
         let notifications_collection = self.database.collection::<Notification>("notifications");
         let result = notifications_collection
             .find_one(doc! { "_id": oid })
             .await?;
         Ok(result)
-    }
-
-    async fn update_notification(&self, notification: &Notification) -> Result<()> {
-        let notifications_collection = self.database.collection::<Notification>("notifications");
-        notifications_collection
-            .replace_one(doc! { "_id": notification.id }, notification)
-            .await?;
-        Ok(())
-    }
-
-    async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()> {
-        let notifications_collection = self.database.collection::<Notification>("notifications");
-
-        notifications_collection.insert_many(notifications).await?;
-
-        Ok(())
     }
 
     async fn find_one_pending_notification(&self) -> Result<Option<Notification>> {
@@ -208,5 +195,55 @@ impl NotificationStore for DatabaseContext {
             .await?;
 
         Ok(result)
+    }
+
+    async fn find_many_notifications_by_user(&self, user: &User) -> Result<Vec<Notification>> {
+        let notifications_collection = self.database.collection::<Notification>("notifications");
+        let cursor = notifications_collection
+            .find(doc! { "user": user.id() })
+            .await?;
+        let notifications: Vec<Notification> = cursor.try_collect().await?;
+        Ok(notifications)
+    }
+
+    async fn update_one_notification(&self, notification: &Notification) -> Result<()> {
+        let notifications_collection = self.database.collection::<Notification>("notifications");
+        notifications_collection
+            .replace_one(doc! { "_id": notification.id }, notification)
+            .await?;
+        Ok(())
+    }
+
+    async fn update_many_notifications(&self, notifications: Vec<Notification>) -> Result<()> {
+        let notifications_collection = self.database.collection::<Notification>("notifications");
+        let namespace = notifications_collection.namespace();
+
+        let models: Vec<WriteModel> = notifications
+            .into_iter()
+            .map(|n| -> Result<WriteModel> {
+                let filter = doc! { "_id": n.id };
+                let replacement = bson::to_document(&n)?;
+
+                let model = ReplaceOneModel::builder()
+                    .namespace(namespace.clone())
+                    .filter(filter)
+                    .replacement(replacement)
+                    .build();
+
+                Ok(WriteModel::ReplaceOne(model))
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+
+        if !models.is_empty() {
+            self.client.bulk_write(models).await?;
+        }
+
+        Ok(())
+    }
+
+    async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()> {
+        let notifications_collection = self.database.collection::<Notification>("notifications");
+        notifications_collection.insert_many(notifications).await?;
+        Ok(())
     }
 }

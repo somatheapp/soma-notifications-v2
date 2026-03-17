@@ -1,34 +1,45 @@
 use anyhow::Result;
 use expo_push_notification_client::ExpoPushTicket;
-use notifications_v2::db::{DatabaseContext, NotificationStore, UserStore};
+use mongodb::bson::oid::ObjectId;
+use notifications_v2::{
+    db::{DatabaseContext, NotificationStore, UserStore},
+    models::NotificationStatus,
+    push_service::{ExpoPushService, PushService},
+};
+use std::env;
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let ctx = DatabaseContext::init().await?;
-    let mut tickets: Vec<(ObjectId, ExpoPushTicket)> = Vec::new();
+    let uri = env::var("MONGODB_URI")?;
+    let db_name = env::var("MONGODB_DATABASE")?;
+    let ctx = DatabaseContext::new(&uri, &db_name).await?;
 
-    while let Some(notification) = ctx.find_one_pending_notification().await? {
+    let push_service = ExpoPushService::new("testing");
+
+    let mut _tickets: Vec<(ObjectId, ExpoPushTicket)> = Vec::new();
+
+    while let Some(mut notification) = ctx.find_one_pending_notification().await? {
         let Some(user) = ctx.find_user(&notification.user).await? else {
-            todo!("add logging here for notifications with no user");
+            // todo!("add logging here for notifications with no user");
             continue;
         };
 
         if notification.timezone_when_scheduled != user.timezone() {
-            notification.cancel();
-            ctx.update_notification(&notification).await?;
+            notification.status = NotificationStatus::Canceled;
+            ctx.update_one_notification(&notification).await?;
             continue;
         }
 
-        let ticket = push_service.send(&notification).await?;
-        tickets.push((notification.id, ticket));
+        let _ticket = push_service.send(user.push_tokens(), &notification).await?;
+        // tickets.push((notification.id, ticket));
 
-        ctx.update_notification_status(&notification, result)
-            .await?;
+        // ctx.update_notification_status(&notification, result)
+        //     .await?;
     }
 
-    for ticket in tickets {
+    for _ticket in _tickets {
         todo!("look up notification status via the ticket number");
-        todo!("associate the ticket to the notification");
+        // todo!("associate the ticket to the notification");
     }
 
     Ok(())
