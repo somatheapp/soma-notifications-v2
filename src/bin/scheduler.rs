@@ -2,7 +2,7 @@ use anyhow::Result;
 use notifications_v2::{
     db::{DatabaseContext, NotificationStore, UserStore},
     models::Notification,
-    scheduler::Scheduler,
+    scheduler::NotificationScheduler,
 };
 use std::env;
 
@@ -10,14 +10,14 @@ pub async fn run_scheduler<S, T>(
     ctx: &S,
     scheduler: &mut T,
     study_name: &str,
-    notification_count: i32,
+    notification_count: i64,
 ) -> Result<()>
 where
     S: UserStore + NotificationStore,
     T: NotificationScheduler,
 {
     let users = ctx
-        .find_many_unscheduled_users(&study_name, daily_notification_count)
+        .find_many_unscheduled_users(&study_name, notification_count)
         .await?;
 
     for user in users {
@@ -49,7 +49,7 @@ async fn main() -> Result<()> {
     let study_name = env::var("STUDY_NAME")?;
 
     let ctx = DatabaseContext::init().await?;
-    let mut scheduler = Scheduler::default();
+    let mut scheduler = RandomWindowScheduler::default();
 
     run_scheduler(&ctx, &mut scheduler, &study_name, notification_count).await?;
 

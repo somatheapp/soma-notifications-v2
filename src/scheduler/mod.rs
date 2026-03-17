@@ -13,32 +13,21 @@ pub mod clock;
 pub mod selector;
 pub mod utils;
 
+pub trait NotificationScheduler {
+    fn schedule_for_user(
+        &mut self,
+        user: &User,
+        daily_notifications: i64,
+    ) -> Result<Vec<DateTime<Utc>>>;
+}
+
 #[derive(Default)]
-pub struct Scheduler {
+pub struct RandomWindowScheduler {
     clock: SystemClock,
     selector: RandomSelector,
 }
 
-impl Scheduler {
-    pub fn schedule_for_user(
-        &mut self,
-        user: &User,
-        daily_notifications: i64,
-    ) -> Result<Vec<DateTime<Utc>>> {
-        let target_date = target_calendar_date("UTC", &self.clock.now(), 1)?;
-
-        let timezone = user.timezone();
-        let start_time = user.start_time()?;
-        let end_time = user.end_time()?;
-
-        let start = to_utc_moment(timezone, &target_date, start_time)?;
-        let end = to_utc_moment(timezone, &target_date, end_time)?;
-        let step = user.step();
-        let window = user.window();
-
-        self.buffered_datetime_selection(&start, &end, step, window, daily_notifications)
-    }
-
+impl RandomWindowScheduler {
     fn buffered_datetime_selection(
         &mut self,
         start: &DateTime<Utc>,
@@ -60,5 +49,26 @@ impl Scheduler {
         }
 
         Ok(selected_times)
+    }
+}
+
+impl NotificationScheduler for RandomWindowScheduler {
+    fn schedule_for_user(
+        &mut self,
+        user: &User,
+        daily_notifications: i64,
+    ) -> Result<Vec<DateTime<Utc>>> {
+        let target_date = target_calendar_date("UTC", &self.clock.now(), 1)?;
+
+        let timezone = user.timezone();
+        let start_time = user.start_time()?;
+        let end_time = user.end_time()?;
+
+        let start = to_utc_moment(timezone, &target_date, start_time)?;
+        let end = to_utc_moment(timezone, &target_date, end_time)?;
+        let step = user.step();
+        let window = user.window();
+
+        self.buffered_datetime_selection(&start, &end, step, window, daily_notifications)
     }
 }
