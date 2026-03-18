@@ -8,14 +8,11 @@ use notifications_v2::{
 };
 use std::env;
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let uri = env::var("MONGODB_URI")?;
-    let db_name = env::var("MONGODB_DATABASE")?;
-    let ctx = DatabaseContext::new(&uri, &db_name).await?;
-
-    let push_service = ExpoPushService::new("testing");
-
+async fn send_notifications<S, P>(ctx: S, push_service: P) -> Result<()>
+where
+    S: UserStore + NotificationStore,
+    P: PushService,
+{
     let mut _tickets: Vec<(ObjectId, ExpoPushTicket)> = Vec::new();
 
     while let Some(mut notification) = ctx.find_one_pending_notification().await? {
@@ -41,6 +38,18 @@ async fn main() -> Result<()> {
         todo!("look up notification status via the ticket number");
         // todo!("associate the ticket to the notification");
     }
+
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let uri = env::var("MONGODB_URI")?;
+    let db_name = env::var("MONGODB_DATABASE")?;
+    let ctx = DatabaseContext::new(&uri, &db_name).await?;
+    let push_service = ExpoPushService::new("testing");
+
+    send_notifications(ctx, push_service).await?;
 
     Ok(())
 }
