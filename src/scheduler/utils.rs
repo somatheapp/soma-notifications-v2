@@ -51,12 +51,9 @@ pub fn filter_dates_by_window(
     possible_dates: &mut Vec<DateTime<Utc>>,
     window: Duration,
 ) {
-    possible_dates.retain(|&time| {
-        let start = *selected;
-        let end = start + window;
-
-        time <= start || time > end
-    })
+    let window_start = *selected - window;
+    let window_end = *selected + window;
+    possible_dates.retain(|&time| time < window_start || time > window_end);
 }
 
 #[cfg(test)]
@@ -133,11 +130,16 @@ mod tests {
         let start = at(12, 0);
         let end = at(16, 0);
         let selected = at(14, 10);
-        let actual_offsets = vec![
+        let actual_offsets: Vec<i64> = vec![
             0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 200, 210, 220, 230,
         ];
         let expected: Vec<_> = actual_offsets
             .into_iter()
+            .filter(|&offset| {
+                let selected_offset = 130i64;
+                let diff = (offset - selected_offset).abs();
+                diff > 60
+            })
             .map(|m| start + Duration::minutes(m))
             .collect();
 

@@ -1,0 +1,211 @@
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use futures_util::TryStreamExt;
+use mongodb::{bson::oid::ObjectId, Client};
+use notifications_v2::db::DatabaseContext;
+
+pub struct SeedStudies {
+    pub active: ObjectId,
+}
+
+pub struct SeedUsers {
+    pub active: ObjectId,
+}
+
+pub async fn setup_clean_database() -> Result<(DatabaseContext, SeedStudies, SeedUsers)> {
+    let uri = std::env::var("MONGODB_URI").unwrap_or("mongodb://localhost:27017".into());
+    let client = Client::with_uri_str(uri).await.unwrap();
+
+    let db_name = format!("test_db_{}", uuid::Uuid::new_v4());
+    let database = client.database(&db_name);
+
+    database
+        .collection::<mongodb::bson::Document>("users")
+        .drop()
+        .await
+        .unwrap();
+    database
+        .collection::<mongodb::bson::Document>("jobs")
+        .drop()
+        .await
+        .unwrap();
+
+    let ctx = DatabaseContext::from_client_and_database(client, database);
+
+    let studies = seed_studies(&ctx).await?;
+    let users = seed_users(&ctx, &studies).await?;
+
+    Ok((ctx, studies, users))
+}
+
+pub async fn seed_notifications(
+    ctx: &DatabaseContext,
+    user_id: ObjectId,
+    scheduled_times: Vec<DateTime<Utc>>,
+    local_date: &str,
+    timezone: &str,
+    status: Option<&str>,
+) -> Result<Vec<ObjectId>> {
+    use chrono::NaiveDate;
+    use notifications_v2::models::notification::{Notification, NotificationStatus};
+
+    let notifications_collection = ctx.database().collection::<Notification>("notifications");
+    let mut inserted_ids = Vec::new();
+
+    let status_enum = match status.unwrap_or("pending") {
+        "pending" => NotificationStatus::Pending,
+        "sent" => NotificationStatus::Sent,
+        "failed" => NotificationStatus::Failed,
+        "canceled" => NotificationStatus::Canceled,
+        "partial-failure" => NotificationStatus::PartialFailure,
+        "in-flight" => NotificationStatus::InFlight,
+        "completed" => NotificationStatus::Completed,
+        _ => NotificationStatus::Pending,
+    };
+
+    let naive_date = NaiveDate::parse_from_str(local_date, "%Y-%m-%d")
+        .expect("Invalid date format");
+
+    for scheduled_time in scheduled_times {
+        let notification = Notification {
+            id: None,
+            user: user_id,
+            scheduled_time,
+            lease_time: None,
+            local_date: naive_date,
+            timezone_when_scheduled: timezone.to_string(),
+            status: status_enum,
+            receipt_ids: vec![],
+        };
+
+        let result = notifications_collection.insert_one(&notification).await?;
+        inserted_ids.push(result.inserted_id.as_object_id().unwrap());
+    }
+
+    Ok(inserted_ids)
+}
+
+pub async fn get_notifications(
+    db: &mongodb::Database,
+    user_id: ObjectId,
+) -> Result<Vec<mongodb::bson::Document>> {
+    let notifications_collection = db
+        .collection::<mongodb::bson::Document>("notifications");
+    let result: Vec<mongodb::bson::Document> = notifications_collection
+        .find(mongodb::bson::doc! { "user": user_id })
+        .await?
+        .try_collect()
+        .await?;
+    Ok(result)
+}
+
+async fn seed_studies(ctx: &DatabaseContext) -> Result<SeedStudies> {
+    use mongodb::bson::doc;
+
+    let active_study_id = ObjectId::parse_str("5a0000000000000000000001").unwrap();
+    let studies_collection = ctx.database().collection("studies");
+
+    studies_collection
+        .insert_one(doc! {
+            "_id": active_study_id,
+            "name": "Active Study"
+        })
+        .await?;
+
+    Ok(SeedStudies {
+        active: active_study_id,
+    })
+}
+
+async fn seed_users(ctx: &DatabaseContext, studies: &SeedStudies) -> Result<SeedUsers> {
+    let users_collection = ctx.database().collection("users");
+
+    let active_id = ObjectId::parse_str("000000000000000000000001").unwrap();
+    let active_user = UserBuilder::new(1)
+        .timezone("America/New_York")
+        .enrolled_in(studies.active)
+        .enrolled_days_ago(84)
+        .build();
+
+    users_collection.insert_one(active_user).await?;
+
+    Ok(SeedUsers { active: active_id })
+}
+
+struct UserBuilder {
+    id: ObjectId,
+    timezone: String,
+    push_tokens: Vec<String>,
+    enroll_study: ObjectId,
+    enroll_days_ago: i64,
+    window_start_hour: u32,
+    window_period_hours: u32,
+    notifications_active: bool,
+}
+
+impl UserBuilder {
+    fn new(id_suffix: u32) -> Self {
+        let id = ObjectId::parse_str(format!("00000000000000000000000{:01}", id_suffix))
+            .expect("Valid ObjectId format");
+
+        Self {
+            id,
+            timezone: "America/New_York".to_string(),
+            push_tokens: vec![format!("push-token-{}", id_suffix)],
+            enroll_study: ObjectId::new(),
+            enroll_days_ago: 84,
+            window_start_hour: 9,
+            window_period_hours: 8,
+            notifications_active: true,
+        }
+    }
+
+    fn timezone(mut self, tz: &str) -> Self {
+        self.timezone = tz.to_string();
+        self
+    }
+
+    fn enrolled_in(mut self, study_id: ObjectId) -> Self {
+        self.enroll_study = study_id;
+        self
+    }
+
+    fn enrolled_days_ago(mut self, days: i64) -> Self {
+        self.enroll_days_ago = days;
+        self
+    }
+
+    fn build(self) -> mongodb::bson::Document {
+        use chrono_tz::Tz;
+        use mongodb::bson::{doc, DateTime as BsonDateTime};
+
+        let now = chrono::Utc::now();
+        let enroll_date = now - chrono::Duration::days(self.enroll_days_ago);
+        let enroll_date_bson = BsonDateTime::from_millis(enroll_date.timestamp_millis());
+
+        let tz: Tz = self.timezone.parse().expect("Invalid timezone");
+        let user_local_date = now.with_timezone(&tz).format("%Y-%m-%d").to_string();
+
+        doc! {
+            "_id": self.id,
+            "settings": {
+                "pushTokens": self.push_tokens,
+                "timezone": self.timezone,
+                "notifications": {
+                    "random": {
+                        "start": { "hours": self.window_start_hour as i32, "minutes": 0 },
+                        "periodHours": self.window_period_hours as i32,
+                        "active": self.notifications_active,
+                        "snoozeDuration": 10,
+                        "snoozeLimit": 6
+                    }
+                }
+            },
+            "userLocalDate": user_local_date,
+            "studyEnrollments": [{
+                "study": self.enroll_study,
+                "enrollDate": enroll_date_bson,
+            }]
+        }
+    }
+}

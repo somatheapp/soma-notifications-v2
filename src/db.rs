@@ -22,6 +22,20 @@ impl DatabaseContext {
 
         Ok(Self { client, database })
     }
+
+    /// Creates a DatabaseContext from existing client and database.
+    /// This is intended for test infrastructure only.
+    #[doc(hidden)]
+    pub fn from_client_and_database(client: Client, database: Database) -> Self {
+        Self { client, database }
+    }
+
+    /// Returns a reference to the underlying database.
+    /// This is intended for test infrastructure only.
+    #[doc(hidden)]
+    pub fn database(&self) -> &Database {
+        &self.database
+    }
 }
 
 #[allow(async_fn_in_trait)]
@@ -51,9 +65,13 @@ impl UserStore for DatabaseContext {
         let study = studies_collection
             .find_one(doc! { "name": study_name })
             .await?
-            .ok_or_else(|| anyhow::anyhow!("Study '{}' not found", study_name))?;
+            .ok_or_else(|| anyhow::anyhow!("Study '{study_name}' not found"))?;
         let study_id = study.id;
 
+        // NOTE: This aggregation pipeline uses MongoDB fields that are NOT in the User struct:
+        // - studyEnrollments: Array in MongoDB used for filtering (enrollDate, unenrollDate, study)
+        // - These fields exist in MongoDB documents but are ignored during deserialization
+        // - The filtering happens at the database level before documents reach Rust
         let pipeline = [
             // 1. Flatten study enrollments so elements instead of an array
             doc! {
@@ -107,7 +125,7 @@ impl UserStore for DatabaseContext {
                                         doc! { "$eq": ["$user", "$$u_id"] },
                                         doc! { "$eq": ["$localDate", "$$local_day"] },
                                         doc! { "$eq": ["$status", "pending"] },
-                                        doc! { "$eq": ["$timezone", "$$u_tz"] }
+                                        doc! { "$eq": ["$timezoneWhenScheduled", "$$u_tz"] }
                                     ]
                                 }
                             }
@@ -118,7 +136,11 @@ impl UserStore for DatabaseContext {
             },
             // 4. Match all users that don't have the right amount of notifications
             doc! {
-                "$match": {"current_jobs": { "$size": { "$lt": expected_count } } }
+                "$match": {
+                    "$expr": {
+                        "$lt": [{ "$size": "$current_jobs" }, expected_count]
+                    }
+                }
             },
             // 5. Un-unwind documents to get rid of duplicate user documents
             doc! {
@@ -170,16 +192,21 @@ impl NotificationStore for DatabaseContext {
                     "$or": [
                         {
                             "status": "pending",
-                            "scheduled_time": { "$lte": "$$NOW"}
+                            "$expr": { "$lte": ["$scheduledTime", "$$NOW"] }
                         },
                         {
                             "status": "in-flight",
-                            "lease_time": {
-                                "$lt": {
-                                    "$dateSubtract": "$$NOW",
-                                    "unit": "minute",
-                                    "amount": 5
-                                }
+                            "$expr": {
+                                "$lt": [
+                                    "$leaseTime",
+                                    {
+                                        "$dateSubtract": {
+                                            "startDate": "$$NOW",
+                                            "unit": "minute",
+                                            "amount": 5
+                                        }
+                                    }
+                                ]
                             }
                         }
                     ]
@@ -187,7 +214,7 @@ impl NotificationStore for DatabaseContext {
                 vec![doc! {
                     "$set": {
                         "status": "in-flight",
-                        "lease_time": "$$NOW",
+                        "leaseTime": "$$NOW",
                     }
                 }],
             )
@@ -207,9 +234,12 @@ impl NotificationStore for DatabaseContext {
     }
 
     async fn update_one_notification(&self, notification: &Notification) -> Result<()> {
+        let notification_id = notification
+            .id
+            .ok_or_else(|| anyhow::anyhow!("notification id is required for update"))?;
         let notifications_collection = self.database.collection::<Notification>("notifications");
         notifications_collection
-            .replace_one(doc! { "_id": notification.id }, notification)
+            .replace_one(doc! { "_id": notification_id }, notification)
             .await?;
         Ok(())
     }
@@ -221,7 +251,10 @@ impl NotificationStore for DatabaseContext {
         let models: Vec<WriteModel> = notifications
             .into_iter()
             .map(|n| -> Result<WriteModel> {
-                let filter = doc! { "_id": n.id };
+                let notification_id = n
+                    .id
+                    .ok_or_else(|| anyhow::anyhow!("notification id is required for update"))?;
+                let filter = doc! { "_id": notification_id };
                 let replacement = bson::to_document(&n)?;
 
                 let model = ReplaceOneModel::builder()

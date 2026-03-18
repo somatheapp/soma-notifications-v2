@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 anyhow = "1.0.100"
+bson = { version = "2.15.0", features = ["chrono-0_4"] }
 chrono = {version = "0.4.43", features = ["serde"]}
 chrono-tz = "0.10.4"
 dotenvy = "0.15.7"
@@ -17,6 +18,7 @@ serde_json = "1.0.149"
 serde_with = "3.16.1"
 tokio = "1.49.0"
 uuid = { version = "1.21.0", features = ["v4"] }
+validator = { version = "0.20.0", features = ["derive"] }
 
 [[bin]]
 name = "scheduler"

@@ -1,2 +1,29 @@
 [tools]
 "rust" = { version = "1.93.0", profile = "default", components = "rust-analyzer" }
+
+[tasks.docker-up]
+description = "Start Docker Compose services"
+run = "docker compose up -d && sleep 3"
+
+[tasks.docker-down]
+description = "Stop Docker Compose services"
+run = "docker compose down"
+
+[tasks.test-unit]
+description = "Run unit tests only (no Docker required)"
+run = "cargo test --lib"
+
+[tasks.test-integration]
+description = "Run integration tests (starts Docker automatically)"
+depends = ["docker-up"]
+run = "cargo test --test '*'"
+
+[tasks.test]
+description = "Run all tests (unit + integration)"
+depends = ["docker-up"]
+run = "cargo test"
+
+[tasks.dev]
+description = "Start development environment"
+depends = ["docker-up"]
+run = "echo 'Dev environment ready. MongoDB: :27017, Mongo Express: :8081'"

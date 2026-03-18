@@ -41,16 +41,16 @@ The notification times are stored in `scheduledNotifications` collection in the 
   "scheduledTime": "ISODate()", // UTC for the Runner
   "localDate": "2026-01-27",    // For the Scheduler to count "daily" totals
   "timezoneWhenScheduled": "Timezone",
-  "status": "pending|completed|cancelled"
+  "status": "pending|completed|canceled"
 }
 ```
 
 ### Timezones
 
-Timezones are the trickiest part of this problem. The notifications must honor the users current timezone. The scheduler runs every hour, trying to schedule jobs for users. If a user's timezone does not match the `timezoneWhenScheduled` then all `pending` events are marked `cancelled` and rescheduled with the correct timezone. The `scheduledTime` is in UTC. If `(completed + pending) < NUMBER_OF_NOTIFICATIONS` the scheduler adds the number of events required (this handles runner cancelled events)
+Timezones are the trickiest part of this problem. The notifications must honor the users current timezone. The scheduler runs every hour, trying to schedule jobs for users. If a user's timezone does not match the `timezoneWhenScheduled` then all `pending` events are marked `canceled` and rescheduled with the correct timezone. The `scheduledTime` is in UTC. If `(completed + pending) < NUMBER_OF_NOTIFICATIONS` the scheduler adds the number of events required (this handles runner canceled events)
 
 The `localDate` field is used so the scheduler knows what day its scheduling for
 
 ## Runner
 
-The runner application runs every 10 minutes. It finds all the notifications that should go out now (in UTC) and checks if they're vaild. The check asserts that the user's timezone has not changed. If the users's timezone is not the same as the `timezoneWhenScheduled` the event is marked `cancelled` and delivery is skipped. Otherwise the notification is delivered, and the ticket is saved in the database
+The runner application runs every 10 minutes. It finds all the notifications that should go out now (in UTC) and checks if they're vaild. The check asserts that the user's timezone has not changed. If the users's timezone is not the same as the `timezoneWhenScheduled` the event is marked `canceled` and delivery is skipped. Otherwise the notification is delivered, and the receipt IDs are saved in the database
