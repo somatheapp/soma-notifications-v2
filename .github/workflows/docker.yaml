@@ -6,7 +6,7 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_BASE: ghcr.io/brown-ccv/soma/notification
+  IMAGE_BASE: ghcr.io/brown-ccv/soma-notifications
 
 jobs:
   build_and_push:
