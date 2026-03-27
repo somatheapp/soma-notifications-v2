@@ -2,10 +2,7 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use mongodb::{bson::oid::ObjectId, Client};
-use notifications_v2::{
-    db::DatabaseContext,
-    scheduler::clock::Clock,
-};
+use notifications_v2::{db::DatabaseContext, scheduler::clock::Clock};
 
 pub struct SeedStudies {
     pub active: ObjectId,
@@ -18,7 +15,9 @@ pub struct SeedUsers {
     pub aged_out: ObjectId,
 }
 
-pub async fn setup_clean_database() -> Result<(DatabaseContext, SeedStudies, SeedUsers)> {
+pub async fn setup_clean_database<C: Clock>(
+    clock: &C,
+) -> Result<(DatabaseContext, SeedStudies, SeedUsers)> {
     let uri = std::env::var("MONGODB_URI").unwrap_or("mongodb://localhost:27017".into());
     let client = Client::with_uri_str(uri).await.unwrap();
 
@@ -39,7 +38,7 @@ pub async fn setup_clean_database() -> Result<(DatabaseContext, SeedStudies, See
     let ctx = DatabaseContext::from_client_and_database(client, database);
 
     let studies = seed_studies(&ctx).await?;
-    let users = seed_users(&ctx, &studies).await?;
+    let users = seed_users(&ctx, &studies, clock).await?;
 
     Ok((ctx, studies, users))
 }
@@ -69,8 +68,8 @@ pub async fn seed_notifications(
         _ => NotificationStatus::Pending,
     };
 
-    let naive_date = NaiveDate::parse_from_str(local_date, "%Y-%m-%d")
-        .expect("Invalid date format");
+    let naive_date =
+        NaiveDate::parse_from_str(local_date, "%Y-%m-%d").expect("Invalid date format");
 
     for scheduled_time in scheduled_times {
         let notification = Notification {
@@ -95,8 +94,7 @@ pub async fn get_notifications(
     db: &mongodb::Database,
     user_id: ObjectId,
 ) -> Result<Vec<mongodb::bson::Document>> {
-    let notifications_collection = db
-        .collection::<mongodb::bson::Document>("notifications");
+    let notifications_collection = db.collection::<mongodb::bson::Document>("notifications");
     let result: Vec<mongodb::bson::Document> = notifications_collection
         .find(mongodb::bson::doc! { "user": user_id })
         .await?
@@ -147,7 +145,7 @@ pub async fn update_user_timezone(
         .collection::<mongodb::bson::Document>("users")
         .update_one(
             doc! { "_id": user_id },
-            doc! { "$set": { "settings.timezone": new_timezone } }
+            doc! { "$set": { "settings.timezone": new_timezone } },
         )
         .await?;
 
@@ -182,7 +180,11 @@ async fn seed_studies(ctx: &DatabaseContext) -> Result<SeedStudies> {
     })
 }
 
-async fn seed_users(ctx: &DatabaseContext, studies: &SeedStudies) -> Result<SeedUsers> {
+async fn seed_users<C: Clock>(
+    ctx: &DatabaseContext,
+    studies: &SeedStudies,
+    clock: &C,
+) -> Result<SeedUsers> {
     let users_collection = ctx.database().collection("users");
 
     let active_id = ObjectId::parse_str("000000000000000000000001").unwrap();
@@ -190,6 +192,7 @@ async fn seed_users(ctx: &DatabaseContext, studies: &SeedStudies) -> Result<Seed
         .timezone("America/New_York")
         .enrolled_in(studies.active)
         .enrolled_days_ago(84)
+        .base_date(clock.now())
         .build();
 
     let inactive_id = ObjectId::parse_str("000000000000000000000002").unwrap();
@@ -197,6 +200,7 @@ async fn seed_users(ctx: &DatabaseContext, studies: &SeedStudies) -> Result<Seed
         .timezone("America/Los_Angeles")
         .enrolled_in(studies.inactive)
         .enrolled_days_ago(84)
+        .base_date(clock.now())
         .build();
 
     let aged_out_id = ObjectId::parse_str("000000000000000000000003").unwrap();
@@ -204,9 +208,12 @@ async fn seed_users(ctx: &DatabaseContext, studies: &SeedStudies) -> Result<Seed
         .timezone("America/New_York")
         .enrolled_in(studies.active)
         .enrolled_days_ago(176)
+        .base_date(clock.now())
         .build();
 
-    users_collection.insert_many(vec![active_user, inactive_user, aged_out_user]).await?;
+    users_collection
+        .insert_many(vec![active_user, inactive_user, aged_out_user])
+        .await?;
 
     Ok(SeedUsers {
         active: active_id,
@@ -224,6 +231,7 @@ struct UserBuilder {
     window_start_hour: u32,
     window_period_hours: u32,
     notifications_active: bool,
+    base_date: DateTime<Utc>,
 }
 
 impl UserBuilder {
@@ -240,6 +248,7 @@ impl UserBuilder {
             window_start_hour: 9,
             window_period_hours: 8,
             notifications_active: true,
+            base_date: Utc::now(),
         }
     }
 
@@ -258,6 +267,11 @@ impl UserBuilder {
         self
     }
 
+    fn base_date(mut self, now: DateTime<Utc>) -> Self {
+        self.base_date = now;
+        self
+    }
+
     fn build(self) -> mongodb::bson::Document {
         use chrono_tz::Tz;
         use mongodb::bson::{doc, DateTime as BsonDateTime};
@@ -267,7 +281,11 @@ impl UserBuilder {
         let enroll_date_bson = BsonDateTime::from_millis(enroll_date.timestamp_millis());
 
         let tz: Tz = self.timezone.parse().expect("Invalid timezone");
-        let user_local_date = now.with_timezone(&tz).format("%Y-%m-%d").to_string();
+        let user_local_date = self
+            .base_date
+            .with_timezone(&tz)
+            .format("%Y-%m-%d")
+            .to_string();
 
         doc! {
             "_id": self.id,

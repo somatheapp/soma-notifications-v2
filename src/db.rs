@@ -1,7 +1,7 @@
 use crate::models::{
     legacy::LegacyNotificationTimes, notification::Notification, study::Study, user::User,
 };
-use anyhow::Result;
+use anyhow::{anyhow, Result};
 use futures_util::{stream::StreamExt, TryStreamExt};
 use mongodb::{
     bson::{self, doc, oid::ObjectId},
@@ -15,14 +15,18 @@ pub struct DatabaseContext {
 }
 
 impl DatabaseContext {
-    pub async fn new(uri: &str, db_name: &str) -> Result<Self> {
+    pub async fn new(uri: &str) -> Result<Self> {
         let mut client_options = ClientOptions::parse(uri).await?;
         client_options.app_name = Some("notifications_v2".to_string());
 
         let client = Client::with_options(client_options.clone())?;
-        let database = client.database(db_name);
 
-        Ok(Self { client, database })
+        match client.default_database() {
+            Some(database) => Ok(Self { client, database }),
+            None => Err(anyhow!(
+                "Could not get default database from the connection string"
+            )),
+        }
     }
 
     /// Creates a DatabaseContext from existing client and database.

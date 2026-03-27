@@ -1,7 +1,11 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
+use chrono_tz::Tz;
 use futures_util::TryStreamExt;
-use mongodb::{bson::oid::ObjectId, Client};
+use mongodb::{
+    bson::{doc, oid::ObjectId, DateTime as BsonDateTime},
+    Client,
+};
 use notifications_v2::db::DatabaseContext;
 
 pub struct SeedStudies {
@@ -63,8 +67,8 @@ pub async fn seed_notifications(
         _ => NotificationStatus::Pending,
     };
 
-    let naive_date = NaiveDate::parse_from_str(local_date, "%Y-%m-%d")
-        .expect("Invalid date format");
+    let naive_date =
+        NaiveDate::parse_from_str(local_date, "%Y-%m-%d").expect("Invalid date format");
 
     for scheduled_time in scheduled_times {
         let notification = Notification {
@@ -89,8 +93,7 @@ pub async fn get_notifications(
     db: &mongodb::Database,
     user_id: ObjectId,
 ) -> Result<Vec<mongodb::bson::Document>> {
-    let notifications_collection = db
-        .collection::<mongodb::bson::Document>("notifications");
+    let notifications_collection = db.collection::<mongodb::bson::Document>("notifications");
     let result: Vec<mongodb::bson::Document> = notifications_collection
         .find(mongodb::bson::doc! { "user": user_id })
         .await?
@@ -176,15 +179,12 @@ impl UserBuilder {
     }
 
     fn build(self) -> mongodb::bson::Document {
-        use chrono_tz::Tz;
-        use mongodb::bson::{doc, DateTime as BsonDateTime};
-
         let now = chrono::Utc::now();
         let enroll_date = now - chrono::Duration::days(self.enroll_days_ago);
         let enroll_date_bson = BsonDateTime::from_millis(enroll_date.timestamp_millis());
 
         let tz: Tz = self.timezone.parse().expect("Invalid timezone");
-        let user_local_date = now.with_timezone(&tz).format("%Y-%m-%d").to_string();
+        let user_local_date = Utc::now().with_timezone(&tz).format("%Y-%m-%d").to_string();
 
         doc! {
             "_id": self.id,

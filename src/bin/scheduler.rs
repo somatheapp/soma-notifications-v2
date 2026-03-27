@@ -13,8 +13,7 @@ async fn main() -> Result<()> {
     let study_name = env::var("STUDY_NAME")?;
 
     let uri = env::var("MONGODB_URI")?;
-    let db_name = env::var("MONGODB_DATABASE")?;
-    let ctx = DatabaseContext::new(&uri, &db_name).await?;
+    let ctx = DatabaseContext::new(&uri).await?;
     let mut scheduler = RandomWindowScheduler::default();
 
     run_scheduler(&ctx, &mut scheduler, &study_name, notification_count).await?;
