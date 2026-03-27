@@ -9,8 +9,7 @@ async fn main() -> Result<()> {
     dotenvy::dotenv()?;
     let uri = env::var("MONGODB_URI")?;
     let ctx = DatabaseContext::new(&uri).await?;
-    let expo_token = env::var("EXPO_ACCESS_TOKEN")?;
-    let push_service = ExpoPushService::new(&expo_token);
+    let push_service = ExpoPushService::default();
 
     send_notifications(ctx, push_service).await?;
 

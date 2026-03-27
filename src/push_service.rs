@@ -17,13 +17,10 @@ pub struct ExpoPushService {
     expo: Expo,
 }
 
-impl ExpoPushService {
-    #[must_use] 
-    pub fn new(access_token: &str) -> Self {
+impl Default for ExpoPushService {
+    fn default() -> Self {
         ExpoPushService {
-            expo: Expo::new(ExpoClientOptions {
-                access_token: Some(String::from(access_token)),
-            }),
+            expo: Expo::new(ExpoClientOptions { access_token: None }),
         }
     }
 }
