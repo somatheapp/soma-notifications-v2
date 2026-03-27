@@ -1,9 +1,13 @@
-use anyhow::Result;
 use crate::{
-    db::{NotificationStore, UserStore},
-    models::notification::{Notification, NotificationStatus},
+    db::{LegacyNotificationTimesStore, NotificationStore, UserStore},
+    models::{
+        legacy::LegacyNotificationTimes,
+        notification::{Notification, NotificationStatus},
+    },
     scheduler::NotificationScheduler,
 };
+use anyhow::Result;
+use bson::oid::ObjectId;
 
 pub async fn run_scheduler<S, T>(
     ctx: &S,
@@ -12,7 +16,7 @@ pub async fn run_scheduler<S, T>(
     notification_count: i64,
 ) -> Result<()>
 where
-    S: UserStore + NotificationStore,
+    S: UserStore + NotificationStore + LegacyNotificationTimesStore,
     T: NotificationScheduler,
 {
     let users = ctx
@@ -41,15 +45,24 @@ where
         ctx.update_many_notifications(canceled_notifications)
             .await?;
 
-        let scheduled_times = scheduler
-            .schedule_for_user(&user, notification_count)?;
+        let scheduled_times = scheduler.schedule_for_user(&user, notification_count)?;
 
-        let notifications = scheduled_times
+        let notifications: Vec<Notification> = scheduled_times
             .iter()
-            .map(|&d| Notification::new(&user, d))
+            .map(|&d| {
+                // NOTE(@broarr): We pregenerate the ID here so we can link these notifications
+                //   to the legacy notification times struct
+                let mut n = Notification::new(&user, d);
+                n.id = Some(ObjectId::new());
+                n
+            })
             .collect();
 
+        let legacy_notification_times = LegacyNotificationTimes::new(&user, &notifications)?;
+
         ctx.insert_many_notifications(notifications).await?;
+        ctx.insert_one_legacy_notification_times(&legacy_notification_times)
+            .await?;
     }
 
     Ok(())

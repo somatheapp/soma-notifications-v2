@@ -5,7 +5,6 @@ services:
       - "27017:27017"
     environment:
       - MONGO_INITDB_DATABASE=notifications_v2
-
   mongo-express:
     image: mongo-express:latest
     ports:
@@ -15,3 +14,11 @@ services:
       - ME_CONFIG_BASICAUTH=false
     depends_on:
       - mongodb
+  scheduler:
+    build:
+      context: .
+      target: scheduler
+  runner:
+    build:
+      context: .
+      target: runner

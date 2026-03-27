@@ -1,4 +1,6 @@
-use crate::models::{notification::Notification, study::Study, user::User};
+use crate::models::{
+    legacy::LegacyNotificationTimes, notification::Notification, study::Study, user::User,
+};
 use anyhow::Result;
 use futures_util::{stream::StreamExt, TryStreamExt};
 use mongodb::{
@@ -251,9 +253,8 @@ impl NotificationStore for DatabaseContext {
         let models: Vec<WriteModel> = notifications
             .into_iter()
             .map(|n| -> Result<WriteModel> {
-                let notification_id = n
-                    .id
-                    .ok_or_else(|| anyhow::anyhow!("notification id is required for update"))?;
+                let notification_id =
+                    n.id.ok_or_else(|| anyhow::anyhow!("notification id is required for update"))?;
                 let filter = doc! { "_id": notification_id };
                 let replacement = bson::to_document(&n)?;
 
@@ -277,6 +278,29 @@ impl NotificationStore for DatabaseContext {
     async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()> {
         let notifications_collection = self.database.collection::<Notification>("notifications");
         notifications_collection.insert_many(notifications).await?;
+        Ok(())
+    }
+}
+
+#[allow(async_fn_in_trait)]
+pub trait LegacyNotificationTimesStore {
+    async fn insert_one_legacy_notification_times(
+        &self,
+        legacy_notification_times: &LegacyNotificationTimes,
+    ) -> Result<()>;
+}
+
+impl LegacyNotificationTimesStore for DatabaseContext {
+    async fn insert_one_legacy_notification_times(
+        &self,
+        legacy_notification_times: &LegacyNotificationTimes,
+    ) -> Result<()> {
+        let legacy_notification_times_collection = self
+            .database
+            .collection::<LegacyNotificationTimes>("notification_times");
+        legacy_notification_times_collection
+            .insert_one(legacy_notification_times)
+            .await?;
         Ok(())
     }
 }

@@ -125,6 +125,10 @@ impl User {
         Ok(start_time + Duration::hours(i64::from(period_end)))
     }
 
+    pub fn period(&self) -> Duration {
+        Duration::hours(i64::from(self.settings.notifications.random.period_hours))
+    }
+
     pub fn window(&self) -> Duration {
         let RandomNotificationSettings {
             snooze_limit,

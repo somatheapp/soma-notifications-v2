@@ -1,9 +1,9 @@
-use anyhow::Result;
 use crate::{
     db::{NotificationStore, UserStore},
     models::notification::NotificationStatus,
     push_service::{PushResult, PushService},
 };
+use anyhow::Result;
 
 const MAX_NOTIFICATIONS_PER_RUN: usize = 2000;
 
