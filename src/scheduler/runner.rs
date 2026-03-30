@@ -19,20 +19,26 @@ where
     S: UserStore + NotificationStore + LegacyNotificationTimesStore,
     T: NotificationScheduler,
 {
+    tracing::debug!("finding unscheduled users");
     let users = ctx
         .find_many_unscheduled_users(study_name, notification_count)
         .await?;
+    tracing::debug!("found {} unscheduled users", users.len());
 
     for user in users {
+        tracing::debug!("new user");
         if user.validate_timezone().is_err() {
+            tracing::debug!("user timezone is invalid, skipping scheduling");
             continue;
         }
         let notifications = ctx.find_many_notifications_by_user(&user).await?;
+        tracing::debug!("found {} scheduled notifications", notifications.len());
         let (invalid, _valid): (Vec<Notification>, Vec<Notification>) =
             notifications.into_iter().partition(|n| {
                 n.status == NotificationStatus::Pending
                     && n.timezone_when_scheduled != user.timezone()
             });
+        tracing::debug!("found {} invalid scheduled notifications", invalid.len());
 
         let canceled_notifications: Vec<Notification> = invalid
             .into_iter()
@@ -41,9 +47,11 @@ where
                 n
             })
             .collect();
+        tracing::debug!("canceling {} notifications", canceled_notifications.len());
 
         ctx.update_many_notifications(canceled_notifications)
             .await?;
+        tracing::debug!("notifications cancelled");
 
         let scheduled_times = scheduler.schedule_for_user(&user, notification_count)?;
 
@@ -57,12 +65,15 @@ where
                 n
             })
             .collect();
+        tracing::debug!("scheduling {} notifications for user", notifications.len());
 
         let legacy_notification_times = LegacyNotificationTimes::new(&user, &notifications)?;
+        tracing::debug!("building new legacy notification times struct");
 
         ctx.insert_many_notifications(notifications).await?;
         ctx.insert_one_legacy_notification_times(&legacy_notification_times)
             .await?;
+        tracing::debug!("scheduling complete for user");
     }
 
     Ok(())

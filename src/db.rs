@@ -105,7 +105,7 @@ impl UserStore for DatabaseContext {
             // 2. Figure out what today is for the user
             doc! {
                 "$addFields": {
-                    "user_local_date": {
+                    "userLocalDate": {
                         "$dateToString": {
                             "date": "$$NOW",
                             "timezone": "$settings.timezone",
@@ -121,7 +121,7 @@ impl UserStore for DatabaseContext {
                     "let": {
                         "u_id":"$_id",
                         "u_tz": "$settings.timezone",
-                        "local_day": "$user_local_date"
+                        "local_day": "$userLocalDate"
                     },
                     "pipeline": [
                         doc! {
