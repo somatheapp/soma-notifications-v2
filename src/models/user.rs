@@ -69,7 +69,7 @@ pub struct User {
 
     // --- Fields added by MongoDB aggregation ---
     #[serde(with = "local_date_format")]
-    user_local_date: NaiveDate,
+    user_local_date: Option<NaiveDate>,
 }
 
 mod local_date_format {
@@ -79,20 +79,30 @@ mod local_date_format {
     const FORMAT: &str = "%Y-%m-%d";
 
     #[allow(clippy::trivially_copy_pass_by_ref)]
-    pub fn serialize<S>(date: &NaiveDate, serializer: S) -> Result<S::Ok, S::Error>
+    pub fn serialize<S>(date: &Option<NaiveDate>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        let s = format!("{}", date.format(FORMAT));
-        serializer.serialize_str(&s)
+        match date {
+            Some(d) => {
+                let s = format!("{}", d.format(FORMAT));
+                serializer.serialize_str(&s)
+            }
+            None => serializer.serialize_none(),
+        }
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<NaiveDate, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<NaiveDate>, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let s = String::deserialize(deserializer)?;
-        NaiveDate::parse_from_str(&s, FORMAT).map_err(serde::de::Error::custom)
+        let s: Option<String> = Option::deserialize(deserializer)?;
+        match s {
+            Some(s) => NaiveDate::parse_from_str(&s, FORMAT)
+                .map(Some)
+                .map_err(serde::de::Error::custom),
+            None => Ok(None),
+        }
     }
 }
 
