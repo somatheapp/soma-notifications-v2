@@ -146,14 +146,12 @@ impl User {
             ..
         } = self.settings.notifications.random;
 
-        let window =
-            if let (Some(snooze_limit), Some(snooze_duration)) = (snooze_limit, snooze_duration) {
-                snooze_limit * snooze_duration
-            } else {
-                60
-            };
-
-        Duration::minutes(i64::from(window))
+        if let (Some(limit), Some(dur_secs)) = (snooze_limit, snooze_duration) {
+            // Multiply limit by duration in seconds
+            Duration::seconds(i64::from(limit * dur_secs))
+        } else {
+            Duration::minutes(60)
+        }
     }
 
     pub fn step(&self) -> Duration {
@@ -162,7 +160,7 @@ impl User {
         } = self.settings.notifications.random;
 
         if let Some(step) = snooze_duration {
-            Duration::minutes(i64::from(step))
+            Duration::seconds(i64::from(step))
         } else {
             Duration::minutes(10)
         }
