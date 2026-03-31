@@ -225,22 +225,22 @@ impl NotificationStore for DatabaseContext {
                 }],
             )
             .return_document(ReturnDocument::After)
-            .await;
+            .await?;
 
         tracing::debug!("found notification {:?}", result);
 
-        match result {
-            Ok(Some(n)) => Ok(Some(n)),
-            Ok(None) => {
-                tracing::warn!("MongoDB returned None: No document matched the filter.");
-                Ok(None)
-            }
-            Err(e) => {
-                // THIS is where your "invisible" error is hiding.
-                tracing::error!("THE ACTUAL ERROR: {:?}", e);
-                Err(e.into())
-            }
-        }
+        // match result {
+        //     Ok(Some(n)) => Ok(Some(n)),
+        //     Ok(None) => {
+        //         tracing::warn!("MongoDB returned None: No document matched the filter.");
+        //         Ok(None)
+        //     }
+        //     Err(e) => {
+        //         tracing::error!("THE ACTUAL ERROR: {:?}", e);
+        //         Err(e.into())
+        //     }
+        // }
+        Ok(result)
 
         // if let Some(doc) = result {
         //     let notification: Notification = mongodb::bson::from_document(doc).map_err(|e| {
