@@ -68,7 +68,7 @@ pub struct User {
     settings: UserSettings,
 
     // --- Fields added by MongoDB aggregation ---
-    #[serde(with = "local_date_format")]
+    #[serde(with = "local_date_format", default)]
     user_local_date: Option<NaiveDate>,
 }
 
