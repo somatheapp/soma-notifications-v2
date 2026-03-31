@@ -190,7 +190,9 @@ impl NotificationStore for DatabaseContext {
     }
 
     async fn find_one_pending_notification(&self) -> Result<Option<Notification>> {
-        let notifications_collection = self.database.collection::<Notification>("notifications");
+        let notifications_collection = self
+            .database
+            .collection::<mongodb::bson::Document>("notifications");
 
         let result = notifications_collection
             .find_one_and_update(
@@ -228,7 +230,16 @@ impl NotificationStore for DatabaseContext {
             .await?;
 
         tracing::debug!("found notification {:?}", result);
-        Ok(result)
+
+        if let Some(doc) = result {
+            let notification: Notification = mongodb::bson::from_document(doc).map_err(|e| {
+                tracing::error!("Deserialization failed: {}", e);
+                e
+            })?;
+            Ok(Some(notification))
+        } else {
+            Ok(None)
+        }
     }
 
     async fn find_many_notifications_by_user(&self, user: &User) -> Result<Vec<Notification>> {
