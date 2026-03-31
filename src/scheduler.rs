@@ -57,6 +57,12 @@ impl<C: Clock> RandomWindowScheduler<C> {
         S: DateSelector,
     {
         let mut selected_times = Vec::new();
+        tracing::debug!(
+            "start end and step for generated dates: {}, {}, {}",
+            start,
+            end,
+            step
+        );
         let mut possible_dates = generate_dates(start, end, step);
         tracing::debug!("generated dates: {:?}", possible_dates);
 
