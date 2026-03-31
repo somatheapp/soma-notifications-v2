@@ -168,7 +168,7 @@ impl User {
         }
     }
 
-    pub fn local_date(&self) -> NaiveDate {
+    pub fn local_date(&self) -> Option<NaiveDate> {
         self.user_local_date
     }
 

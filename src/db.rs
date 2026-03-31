@@ -192,7 +192,7 @@ impl NotificationStore for DatabaseContext {
     async fn find_one_pending_notification(&self) -> Result<Option<Notification>> {
         let notifications_collection = self
             .database
-            .collection::<mongodb::bson::Bson>("notifications");
+            .collection::<mongodb::bson::Document>("notifications");
 
         let result = notifications_collection
             .find_one_and_update(

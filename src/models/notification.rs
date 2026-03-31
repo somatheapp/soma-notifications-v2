@@ -85,7 +85,7 @@ impl Notification {
             user: user.id(),
             scheduled_time,
             lease_time: None,
-            local_date: user.local_date(),
+            local_date: user.local_date().expect("missing local date for user"),
             timezone_when_scheduled: String::from(user.timezone()),
             status: NotificationStatus::Pending,
             receipt_ids: Vec::new(),
