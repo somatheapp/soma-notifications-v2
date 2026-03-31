@@ -227,6 +227,7 @@ impl NotificationStore for DatabaseContext {
             .return_document(ReturnDocument::After)
             .await?;
 
+        tracing::debug!("found notification {:?}", result);
         Ok(result)
     }
 
