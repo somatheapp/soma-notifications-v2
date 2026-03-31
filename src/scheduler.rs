@@ -58,8 +58,10 @@ impl<C: Clock> RandomWindowScheduler<C> {
     {
         let mut selected_times = Vec::new();
         let mut possible_dates = generate_dates(start, end, step);
+        tracing::debug!("generated dates: {:?}", possible_dates);
 
         for _ in 1..=total {
+            tracing::debug!("Available slots: {:?}", possible_dates);
             if let Some(selected) = selector.choose(&possible_dates) {
                 selected_times.push(selected);
                 filter_dates_by_window(&selected, &mut possible_dates, window);

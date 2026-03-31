@@ -54,6 +54,7 @@ where
         tracing::debug!("notifications cancelled");
 
         let scheduled_times = scheduler.schedule_for_user(&user, notification_count)?;
+        tracing::debug!("scheduled times {:?}", scheduled_times);
 
         let notifications: Vec<Notification> = scheduled_times
             .iter()
