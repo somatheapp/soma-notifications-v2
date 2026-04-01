@@ -13,7 +13,8 @@ use notifications_v2::scheduler::{
 
 #[tokio::test]
 async fn test_happy_path_user_gets_scheduled() -> Result<()> {
-    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 22, 0, 0).unwrap();
+    // Set time to 12:00 UTC (8:00 AM EDT), well before the 9am-5pm EDT window
+    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
 
     let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
@@ -54,7 +55,7 @@ async fn test_happy_path_user_gets_scheduled() -> Result<()> {
         assert_eq!(timezone, "America/New_York");
     }
 
-    let expected_local_date = target_calendar_date("America/New_York", &fixed_time, 1)?
+    let expected_local_date = target_calendar_date("America/New_York", &fixed_time, 0)?
         .format("%Y-%m-%d")
         .to_string();
 

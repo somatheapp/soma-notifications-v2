@@ -334,7 +334,7 @@ mod tests {
             let actual = serialized["userLocalDate"].as_str().unwrap();
 
             assert_eq!(actual, expected_str);
-            assert_eq!(user.local_date(), date);
+            assert_eq!(user.local_date(), Some(date));
         }
     }
 
@@ -352,7 +352,7 @@ mod tests {
             let user = create_user_with_date(date_str).unwrap();
             let actual = user.local_date();
 
-            assert_eq!(actual, expected);
+            assert_eq!(actual, Some(expected));
         }
     }
 
@@ -422,7 +422,7 @@ mod tests {
         assert!(valid_leap.is_ok());
         assert_eq!(
             valid_leap.unwrap().local_date(),
-            NaiveDate::from_ymd_opt(2024, 2, 29).unwrap()
+            Some(NaiveDate::from_ymd_opt(2024, 2, 29).unwrap())
         );
 
         let invalid_leap = create_user_with_date("2023-02-29");

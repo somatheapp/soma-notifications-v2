@@ -80,12 +80,18 @@ pub struct Notification {
 
 impl Notification {
     pub fn new(user: &User, scheduled_time: DateTime<Utc>) -> Self {
+        // Calculate local_date from the scheduled_time in the user's timezone
+        // This ensures the local_date matches when the notification is actually scheduled
+        let timezone: chrono_tz::Tz = user.timezone().parse().expect("invalid timezone");
+        let local_datetime = scheduled_time.with_timezone(&timezone);
+        let local_date = local_datetime.date_naive();
+
         Self {
             id: None,
             user: user.id(),
             scheduled_time,
             lease_time: None,
-            local_date: user.local_date().expect("missing local date for user"),
+            local_date,
             timezone_when_scheduled: String::from(user.timezone()),
             status: NotificationStatus::Pending,
             receipt_ids: Vec::new(),

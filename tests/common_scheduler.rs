@@ -297,7 +297,7 @@ impl UserBuilder {
                         "start": { "hours": self.window_start_hour as i32, "minutes": 0 },
                         "periodHours": self.window_period_hours as i32,
                         "active": self.notifications_active,
-                        "snoozeDuration": 10,
+                        "snoozeDuration": 600,
                         "snoozeLimit": 6
                     }
                 }

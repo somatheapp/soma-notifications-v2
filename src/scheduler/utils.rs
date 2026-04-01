@@ -30,20 +30,49 @@ pub fn to_utc_moment(
     Ok(utc_datetime)
 }
 
+pub fn round_up_to_next_step(
+    now: &DateTime<Utc>,
+    window_start: &DateTime<Utc>,
+    step: Duration,
+) -> DateTime<Utc> {
+    if now <= window_start {
+        return *window_start;
+    }
+
+    let elapsed = *now - *window_start;
+
+    let steps_elapsed = elapsed.num_seconds() / step.num_seconds();
+
+    let last_boundary = *window_start + step * steps_elapsed as i32;
+
+    if last_boundary == *now {
+        *now
+    } else {
+        last_boundary + step
+    }
+}
+
 pub fn generate_dates(
     start: &DateTime<Utc>,
     end: &DateTime<Utc>,
     step: Duration,
-) -> Vec<DateTime<Utc>> {
+    now: &DateTime<Utc>,
+) -> Result<Vec<DateTime<Utc>>> {
+    let effective_start = if start > now {
+        *start
+    } else {
+        round_up_to_next_step(now, start, step)
+    };
+
     let mut possible_dates = Vec::new();
-    let mut current = *start;
+    let mut current = effective_start;
 
     while &current < end {
         possible_dates.push(current);
         current += step;
     }
 
-    possible_dates
+    Ok(possible_dates)
 }
 
 pub fn filter_dates_by_window(
@@ -58,7 +87,7 @@ pub fn filter_dates_by_window(
 
 #[cfg(test)]
 mod tests {
-    use chrono::{NaiveDateTime, TimeZone};
+    use chrono::{NaiveDateTime, TimeZone, Timelike};
 
     use super::*;
 
@@ -110,13 +139,16 @@ mod tests {
 
     #[test]
     fn test_generate_dates() {
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 11:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
         let start = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 12:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
         let end = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 13:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
-        let actual = generate_dates(&start, &end, Duration::minutes(10));
+        let actual = generate_dates(&start, &end, Duration::minutes(10), &now).unwrap();
         assert_eq!(actual.len(), 6)
     }
 
@@ -127,6 +159,7 @@ mod tests {
             Utc.from_local_datetime(&base.and_hms_opt(h, m, 0).unwrap())
                 .unwrap()
         };
+        let now = at(11, 0);
         let start = at(12, 0);
         let end = at(16, 0);
         let selected = at(14, 10);
@@ -143,8 +176,141 @@ mod tests {
             .map(|m| start + Duration::minutes(m))
             .collect();
 
-        let mut actual = generate_dates(&start, &end, Duration::minutes(10));
+        let mut actual = generate_dates(&start, &end, Duration::minutes(10), &now).unwrap();
         filter_dates_by_window(&selected, &mut actual, Duration::minutes(60));
         assert_eq!(expected, actual)
+    }
+
+    #[test]
+    fn test_round_up_to_next_step_now_before_start() {
+        // If now is before window start, should return window start
+        let window_start = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 14:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 13:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let actual = round_up_to_next_step(&now, &window_start, Duration::minutes(10));
+        assert_eq!(actual, window_start);
+    }
+
+    #[test]
+    fn test_round_up_to_next_step_between_boundaries() {
+        // Example: window starts at 2:00 PM, now is 3:03 PM, step is 10 min
+        // Should round up to 3:10 PM (next 10-minute boundary)
+        let window_start = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 14:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 15:03:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let expected = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 15:10:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let actual = round_up_to_next_step(&now, &window_start, Duration::minutes(10));
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn test_round_up_to_next_step_exactly_on_boundary() {
+        // If now is exactly 3:10:00, should return 3:10
+        let window_start = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 14:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 15:10:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let expected = now;
+        let actual = round_up_to_next_step(&now, &window_start, Duration::minutes(10));
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn test_round_up_to_next_step_just_past_boundary() {
+        // If now is 3:10:03 (3 seconds past boundary), should round to 3:20
+        let window_start = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 14:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 15:10:03", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let expected = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 15:20:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let actual = round_up_to_next_step(&now, &window_start, Duration::minutes(10));
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn test_generate_dates_filters_past_times() {
+        // Current time: 3:03 PM, window: 2:00 PM - 5:00 PM
+        // Should start at 3:10 (next 10-min boundary after 3:03)
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 15:03:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let start = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 14:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let end = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 17:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+
+        let actual = generate_dates(&start, &end, Duration::minutes(10), &now).unwrap();
+
+        // First time should be 3:10 PM
+        assert!(!actual.is_empty());
+        assert_eq!(actual[0].hour(), 15);
+        assert_eq!(actual[0].minute(), 10);
+
+        // All returned times should be >= now
+        for time in &actual {
+            assert!(
+                time >= &now,
+                "Generated time {:?} is not >= now {:?}",
+                time,
+                now
+            );
+        }
+    }
+
+    #[test]
+    fn test_generate_dates_window_already_passed() {
+        // Current time: 11:00 PM, window: 2:00 PM - 10:00 PM (already passed)
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 23:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let start = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 14:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let end = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 22:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+
+        let actual = generate_dates(&start, &end, Duration::minutes(10), &now).unwrap();
+
+        // Should return empty vec (no valid slots)
+        assert_eq!(actual.len(), 0);
+    }
+
+    #[test]
+    fn test_generate_dates_limited_slots_remaining() {
+        // Current time: 9:45 PM, window ends at 10:00 PM
+        // Only 1 slot should be available (9:50 PM)
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 21:45:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let start = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 14:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+        let end = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 22:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
+
+        let actual = generate_dates(&start, &end, Duration::minutes(10), &now).unwrap();
+
+        // Should have exactly 1 slot at 9:50 PM
+        assert_eq!(actual.len(), 1);
+        assert_eq!(actual[0].hour(), 21);
+        assert_eq!(actual[0].minute(), 50);
     }
 }

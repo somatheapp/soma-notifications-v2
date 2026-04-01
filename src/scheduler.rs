@@ -49,6 +49,7 @@ impl<C: Clock> RandomWindowScheduler<C> {
         selector: &mut S,
         start: &DateTime<Utc>,
         end: &DateTime<Utc>,
+        now: &DateTime<Utc>,
         step: Duration,
         window: Duration,
         total: i64,
@@ -63,7 +64,7 @@ impl<C: Clock> RandomWindowScheduler<C> {
             end,
             step
         );
-        let mut possible_dates = generate_dates(start, end, step);
+        let mut possible_dates = generate_dates(start, end, step, now)?;
         tracing::debug!("generated dates: {:?}", possible_dates);
 
         for _ in 1..=total {
@@ -86,7 +87,7 @@ impl<C: Clock> NotificationScheduler for RandomWindowScheduler<C> {
         user: &User,
         daily_notifications: i64,
     ) -> Result<Vec<DateTime<Utc>>> {
-        let target_date = target_calendar_date(user.timezone(), &self.clock.now(), 1)?;
+        let target_date = target_calendar_date(user.timezone(), &self.clock.now(), 0)?;
 
         let timezone = user.timezone();
         let start_time = user.start_time()?;
@@ -96,11 +97,13 @@ impl<C: Clock> NotificationScheduler for RandomWindowScheduler<C> {
         let end = to_utc_moment(timezone, &target_date, end_time)?;
         let step = user.step();
         let window = user.window();
+        let now = self.clock.now();
 
         Self::buffered_datetime_selection(
             &mut self.selector,
             &start,
             &end,
+            &now,
             step,
             window,
             daily_notifications,
@@ -146,6 +149,9 @@ mod tests {
         let end = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 16:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 11:30:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
 
         let mut selector = SequentialSelector::new(vec![0, 0, 0]);
 
@@ -153,6 +159,7 @@ mod tests {
             &mut selector,
             &start,
             &end,
+            &now,
             Duration::minutes(10),
             Duration::minutes(60),
             3,
@@ -171,6 +178,9 @@ mod tests {
         let end = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 13:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 11:30:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
 
         let mut selector = SequentialSelector::new(vec![0, 1, 2, 3, 4]);
 
@@ -178,6 +188,7 @@ mod tests {
             &mut selector,
             &start,
             &end,
+            &now,
             Duration::minutes(10),
             Duration::minutes(60),
             5,
@@ -194,6 +205,9 @@ mod tests {
         let end = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 13:00:00", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 11:30:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
 
         let mut selector = SequentialSelector::new(vec![0]);
 
@@ -201,6 +215,7 @@ mod tests {
             &mut selector,
             &start,
             &end,
+            &now,
             Duration::minutes(10),
             Duration::minutes(60),
             1,
@@ -218,6 +233,9 @@ mod tests {
         let end = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 12:30:00", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
+        let now = Utc.from_utc_datetime(
+            &NaiveDateTime::parse_from_str("2026-01-02 11:30:00", "%Y-%m-%d %H:%M:%S").unwrap(),
+        );
 
         let mut selector = SequentialSelector::new(vec![0, 0, 0]);
 
@@ -225,6 +243,7 @@ mod tests {
             &mut selector,
             &start,
             &end,
+            &now,
             Duration::minutes(10),
             Duration::minutes(0),
             3,
