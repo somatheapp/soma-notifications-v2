@@ -61,8 +61,6 @@ This document describes the **technical architecture patterns** and **implementa
 - Simpler reasoning: Single responsibility per binary
 - Easier scaling: Can scale Scheduler and Runner independently
 
-> For Kubernetes deployment configuration, CronJob manifests, and operational setup, see **DEPLOYMENT.md**
-
 ---
 
 ## 2. Core Architectural Patterns

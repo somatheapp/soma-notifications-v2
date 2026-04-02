@@ -126,14 +126,6 @@ pub fn current_local_date_for_timezone(tz_str: &str) -> String {
     now.with_timezone(&tz).format("%Y-%m-%d").to_string()
 }
 
-pub fn local_date_for_timezone_with_offset(tz_str: &str, days_offset: i64) -> String {
-    use chrono_tz::Tz;
-    let now = chrono::Utc::now();
-    let tz: Tz = tz_str.parse().expect("Invalid timezone string");
-    let local = now.with_timezone(&tz) + chrono::Duration::days(days_offset);
-    local.format("%Y-%m-%d").to_string()
-}
-
 pub async fn update_user_timezone(
     ctx: &DatabaseContext,
     user_id: ObjectId,
