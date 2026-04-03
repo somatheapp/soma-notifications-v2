@@ -81,12 +81,13 @@ Integration tests live in the `tests/` directory:
 
 ```
 tests/
-├── common/
-│   └── mod.rs          # Helper functions, macros, setup utilities
-└── db_integration.rs   # Database integration tests
+├── common_scheduler.rs  # Helpers for scheduler integration tests
+├── common_runner.rs     # Helpers for runner integration tests
+├── scheduler_integration.rs
+└── runner_integration.rs
 ```
 
-The `tests/common/mod.rs` file contains `setup_clean_database()` and seed functions for test data setup.
+The `common_*.rs` files contain `setup_clean_database()` and seed functions for test data setup.
 
 ### Mocking Philosophy
 
@@ -108,7 +109,7 @@ Mock external services only when they are:
 **`create!` macro**: Generic macro for constructing objects from JSON in tests  
 **Seed functions**: Helper functions to populate test databases with realistic data
 
-Both available in `tests/common/mod.rs`. See existing tests for usage examples.
+Both available in `tests/common_scheduler.rs` and `tests/common_runner.rs`. See existing tests for usage examples.
 
 ---
 
@@ -147,6 +148,6 @@ Both available in `tests/common/mod.rs`. See existing tests for usage examples.
 **Test file locations:**
 - Unit tests: `#[cfg(test)]` modules in `src/`
 - Integration tests: `tests/` directory
-- Test helpers: `tests/common/mod.rs`
+- Test helpers: `tests/common_scheduler.rs`, `tests/common_runner.rs`
 
 This testing philosophy balances pragmatism with thoroughness, focusing effort where it matters most.

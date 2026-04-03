@@ -70,8 +70,6 @@ This document provides architectural context and implementation details for deve
 │  │ users                │    │
 │  ├──────────────────────┤    │
 │  │ notifications        │    │
-│  ├──────────────────────┤    │
-│  │ studies              │    │
 │  └──────────────────────┘    │
 └──────────┬───────────────────┘
            │
@@ -157,15 +155,7 @@ Kubernetes CronJob (Every 10 min)
         snooze_duration: 10
       }
     }
-  },
-  studyEnrollments: [
-    {
-      study: ObjectId("..."),
-      enrollDate: ISODate("2026-01-15T00:00:00Z"),
-      unenrollDate: null,
-      app_id: ObjectId("...")
-    }
-  ]
+  }
 }
 ```
 
@@ -181,16 +171,8 @@ Kubernetes CronJob (Every 10 min)
 | `notifications.random.active` | Boolean | Feature toggle (currently unused) |
 | `notifications.random.snooze_limit` | Number | Maximum number of snoozes allowed |
 | `notifications.random.snooze_duration` | Number | Minutes per snooze interval |
-| `studyEnrollments` | Array | Studies user is enrolled in |
-| `studyEnrollments[].enrollDate` | ISODate | When user enrolled in study |
-| `studyEnrollments[].unenrollDate` | ISODate | When user left study (null if active) |
 
 > **See TECH.md Section 2.4** for derived properties computed from this data model (start_time, end_time, window, step) and implementation details.
-
-**Study Enrollment & 4-Month Aging**:
-- Users are filtered to those enrolled within 120 days (4-month study duration)
-- After 120 days, user is considered "aged out" and no longer scheduled
-- This prevents sending notifications to users who've completed the study
 
 ---
 
@@ -285,22 +267,6 @@ Kubernetes CronJob (Every 10 min)
 ```
 
 **Note on InFlight → Pending Edge**: When a user has no push tokens, the Runner sends nothing and receives no errors from Expo. The status remains "Pending" and will be retried on the next Runner execution. This edge case should be addressed by filtering users with empty push tokens in the Scheduler.
-
----
-
-### 3.4 Study Model
-
-**Collection**: `studies`
-
-**Structure**:
-```javascript
-{
-  _id: ObjectId,
-  name: "soma_main_study"
-}
-```
-
-**Purpose**: Simple lookup table to resolve study name → study ID for filtering enrolled users.
 
 ---
 
@@ -660,7 +626,6 @@ When clocks fall back (e.g., 2:00 AM → 1:00 AM), times like 1:30 AM occur twic
 |----------|----------|---------|-------------|
 | `MONGODB_URI` | Yes | `mongodb://localhost:27017` | MongoDB connection string |
 | `MONGODB_DATABASE` | Yes | `soma_production` | Database name |
-| `STUDY_NAME` | Yes | `soma_main_study` | Study identifier for filtering users |
 | `DAILY_NOTIFICATION_COUNT` | Yes | `3` | Number of notifications per user per day |
 
 **Runner Configuration**:

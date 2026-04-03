@@ -3,20 +3,16 @@ use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 use futures_util::TryStreamExt;
 use mongodb::{
-    bson::{doc, oid::ObjectId, DateTime as BsonDateTime},
+    bson::{doc, oid::ObjectId},
     Client,
 };
 use notifications_v2::db::DatabaseContext;
-
-pub struct SeedStudies {
-    pub active: ObjectId,
-}
 
 pub struct SeedUsers {
     pub active: ObjectId,
 }
 
-pub async fn setup_clean_database() -> Result<(DatabaseContext, SeedStudies, SeedUsers)> {
+pub async fn setup_clean_database() -> Result<(DatabaseContext, SeedUsers)> {
     let uri = std::env::var("MONGODB_URI").unwrap_or("mongodb://localhost:27017".into());
     let client = Client::with_uri_str(uri).await.unwrap();
 
@@ -36,10 +32,9 @@ pub async fn setup_clean_database() -> Result<(DatabaseContext, SeedStudies, See
 
     let ctx = DatabaseContext::from_client_and_database(client, database);
 
-    let studies = seed_studies(&ctx).await?;
-    let users = seed_users(&ctx, &studies).await?;
+    let users = seed_users(&ctx).await?;
 
-    Ok((ctx, studies, users))
+    Ok((ctx, users))
 }
 
 pub async fn seed_notifications(
@@ -102,32 +97,12 @@ pub async fn get_notifications(
     Ok(result)
 }
 
-async fn seed_studies(ctx: &DatabaseContext) -> Result<SeedStudies> {
-    use mongodb::bson::doc;
-
-    let active_study_id = ObjectId::parse_str("5a0000000000000000000001").unwrap();
-    let studies_collection = ctx.database().collection("studies");
-
-    studies_collection
-        .insert_one(doc! {
-            "_id": active_study_id,
-            "name": "Active Study"
-        })
-        .await?;
-
-    Ok(SeedStudies {
-        active: active_study_id,
-    })
-}
-
-async fn seed_users(ctx: &DatabaseContext, studies: &SeedStudies) -> Result<SeedUsers> {
+async fn seed_users(ctx: &DatabaseContext) -> Result<SeedUsers> {
     let users_collection = ctx.database().collection("users");
 
     let active_id = ObjectId::parse_str("000000000000000000000001").unwrap();
     let active_user = UserBuilder::new(1)
         .timezone("America/New_York")
-        .enrolled_in(studies.active)
-        .enrolled_days_ago(84)
         .build();
 
     users_collection.insert_one(active_user).await?;
@@ -139,8 +114,6 @@ struct UserBuilder {
     id: ObjectId,
     timezone: String,
     push_tokens: Vec<String>,
-    enroll_study: ObjectId,
-    enroll_days_ago: i64,
     window_start_hour: u32,
     window_period_hours: u32,
     notifications_active: bool,
@@ -155,8 +128,6 @@ impl UserBuilder {
             id,
             timezone: "America/New_York".to_string(),
             push_tokens: vec![format!("push-token-{}", id_suffix)],
-            enroll_study: ObjectId::new(),
-            enroll_days_ago: 84,
             window_start_hour: 9,
             window_period_hours: 8,
             notifications_active: true,
@@ -168,21 +139,7 @@ impl UserBuilder {
         self
     }
 
-    fn enrolled_in(mut self, study_id: ObjectId) -> Self {
-        self.enroll_study = study_id;
-        self
-    }
-
-    fn enrolled_days_ago(mut self, days: i64) -> Self {
-        self.enroll_days_ago = days;
-        self
-    }
-
     fn build(self) -> mongodb::bson::Document {
-        let now = chrono::Utc::now();
-        let enroll_date = now - chrono::Duration::days(self.enroll_days_ago);
-        let enroll_date_bson = BsonDateTime::from_millis(enroll_date.timestamp_millis());
-
         let tz: Tz = self.timezone.parse().expect("Invalid timezone");
         let user_local_date = Utc::now().with_timezone(&tz).format("%Y-%m-%d").to_string();
 
@@ -202,10 +159,6 @@ impl UserBuilder {
                 }
             },
             "userLocalDate": user_local_date,
-            "studyEnrollments": [{
-                "study": self.enroll_study,
-                "enrollDate": enroll_date_bson,
-            }]
         }
     }
 }

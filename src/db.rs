@@ -1,5 +1,5 @@
 use crate::models::{
-    legacy::LegacyNotificationTimes, notification::Notification, study::Study, user::User,
+    legacy::LegacyNotificationTimes, notification::Notification, user::User,
 };
 use anyhow::{anyhow, Result};
 use futures_util::{stream::StreamExt, TryStreamExt};
@@ -46,11 +46,7 @@ impl DatabaseContext {
 
 #[allow(async_fn_in_trait)]
 pub trait UserStore {
-    async fn find_many_unscheduled_users(
-        &self,
-        study_name: &str,
-        expected_count: i64,
-    ) -> Result<Vec<User>>;
+    async fn find_many_unscheduled_users(&self, expected_count: i64) -> Result<Vec<User>>;
     async fn find_user(&self, oid: &ObjectId) -> Result<Option<User>>;
 }
 
@@ -60,49 +56,11 @@ impl UserStore for DatabaseContext {
         Ok(users_collection.find_one(doc! { "_id": oid }).await?)
     }
 
-    async fn find_many_unscheduled_users(
-        &self,
-        study_name: &str,
-        expected_count: i64,
-    ) -> Result<Vec<User>> {
+    async fn find_many_unscheduled_users(&self, expected_count: i64) -> Result<Vec<User>> {
         let users_collection = self.database.collection::<User>("users");
-        let studies_collection = self.database.collection::<Study>("studies");
 
-        let study = studies_collection
-            .find_one(doc! { "name": study_name })
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("Study '{study_name}' not found"))?;
-        let study_id = study.id;
-
-        // NOTE: This aggregation pipeline uses MongoDB fields that are NOT in the User struct:
-        // - studyEnrollments: Array in MongoDB used for filtering (enrollDate, unenrollDate, study)
-        // - These fields exist in MongoDB documents but are ignored during deserialization
-        // - The filtering happens at the database level before documents reach Rust
         let pipeline = [
-            // 1. Flatten study enrollments so elements instead of an array
-            doc! {
-                "$unwind": "$studyEnrollments"
-            },
-            // 2. Find all users that are currently active
-            doc! {
-                "$match": {
-                    "studyEnrollments.study": study_id,
-                    "studyEnrollments.unenrollDate": { "$exists": false },
-                    "$expr": {
-                        "$lte": [
-                            {
-                                "$dateDiff": {
-                                    "startDate": "$studyEnrollments.enrollDate",
-                                    "endDate": "$$NOW",
-                                    "unit": "day"
-                                }
-                            },
-                            120
-                        ]
-                    }
-                }
-            },
-            // 2. Figure out what today is for the user
+            // 1. Figure out what today is for the user
             doc! {
                 "$addFields": {
                     "userLocalDate": {
@@ -114,7 +72,7 @@ impl UserStore for DatabaseContext {
                     }
                 }
             },
-            // 3. Find all notifications for the current day
+            // 2. Find all notifications for the current day
             doc! {
                 "$lookup": {
                     "from": "notifications",
@@ -140,7 +98,7 @@ impl UserStore for DatabaseContext {
                     "as": "current_jobs"
                 }
             },
-            // 4. Match all users that don't have the right amount of notifications
+            // 3. Match all users that don't have the right amount of notifications
             doc! {
                 "$match": {
                     "$expr": {
@@ -148,14 +106,6 @@ impl UserStore for DatabaseContext {
                     }
                 }
             },
-            // 5. Un-unwind documents to get rid of duplicate user documents
-            doc! {
-                "$group": {
-                    "_id": "$_id",
-                    "root": { "$first": "$$ROOT" },
-                }
-            },
-            doc! { "$replaceRoot": { "newRoot": "$root"} },
         ];
 
         let mut cursor = users_collection.aggregate(pipeline).await?;

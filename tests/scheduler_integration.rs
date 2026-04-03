@@ -17,12 +17,12 @@ async fn test_happy_path_user_gets_scheduled() -> Result<()> {
     let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
 
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
+    let (ctx, user_ids) = setup_clean_database(&clock).await?;
 
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
-    // Execute: Run scheduler for "Active Study" with 3 daily notifications
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
+    // Execute: Run scheduler with 3 daily notifications
+    run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     // Verify: Query notifications directly by user ID
     let notifications_collection = ctx
@@ -99,76 +99,10 @@ async fn test_happy_path_user_gets_scheduled() -> Result<()> {
 }
 
 #[tokio::test]
-async fn test_inactive_study_users_not_scheduled() -> Result<()> {
-    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
-    let clock = FixedClock::new(fixed_time);
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
-    let mut scheduler = RandomWindowScheduler::with_clock(clock);
-
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
-
-    let notifications_collection = ctx
-        .database()
-        .collection::<mongodb::bson::Document>("notifications");
-
-    let inactive_notifications = notifications_collection
-        .find(mongodb::bson::doc! { "user": user_ids.inactive })
-        .await?;
-
-    let actual: Vec<mongodb::bson::Document> = inactive_notifications.try_collect().await?;
-
-    let expected = 0;
-    assert_eq!(actual.len(), expected);
-
-    let active_notifications = notifications_collection
-        .find(mongodb::bson::doc! { "user": user_ids.active })
-        .await?;
-    let active_actual: Vec<mongodb::bson::Document> = active_notifications.try_collect().await?;
-
-    let active_expected = 3;
-    assert_eq!(active_actual.len(), active_expected);
-
-    Ok(())
-}
-
-#[tokio::test]
-async fn test_aged_out_users_not_scheduled() -> Result<()> {
-    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
-    let clock = FixedClock::new(fixed_time);
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
-    let mut scheduler = RandomWindowScheduler::with_clock(clock);
-
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
-
-    let notifications_collection = ctx
-        .database()
-        .collection::<mongodb::bson::Document>("notifications");
-
-    let aged_out_notifications = notifications_collection
-        .find(mongodb::bson::doc! { "user": user_ids.aged_out })
-        .await?;
-
-    let actual: Vec<mongodb::bson::Document> = aged_out_notifications.try_collect().await?;
-
-    let expected = 0;
-    assert_eq!(actual.len(), expected);
-
-    let active_notifications = notifications_collection
-        .find(mongodb::bson::doc! { "user": user_ids.active })
-        .await?;
-    let active_actual: Vec<mongodb::bson::Document> = active_notifications.try_collect().await?;
-
-    let active_expected = 3;
-    assert_eq!(active_actual.len(), active_expected);
-
-    Ok(())
-}
-
-#[tokio::test]
 async fn test_already_scheduled_users_not_rescheduled() -> Result<()> {
     let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
+    let (ctx, user_ids) = setup_clean_database(&clock).await?;
 
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
@@ -189,7 +123,7 @@ async fn test_already_scheduled_users_not_rescheduled() -> Result<()> {
     )
     .await?;
 
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
+    run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     let notifications_collection = ctx
         .database()
@@ -221,10 +155,10 @@ async fn test_already_scheduled_users_not_rescheduled() -> Result<()> {
 async fn test_timezone_change_cancels_old_notifications_and_reschedules() -> Result<()> {
     let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
+    let (ctx, user_ids) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
+    run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     let notifications_collection = ctx
         .database()
@@ -251,7 +185,7 @@ async fn test_timezone_change_cancels_old_notifications_and_reschedules() -> Res
 
     update_user_timezone(&ctx, user_ids.active, "America/Los_Angeles").await?;
 
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
+    run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     let cursor = notifications_collection
         .find(mongodb::bson::doc! { "user": user_ids.active })
@@ -294,7 +228,7 @@ async fn test_timezone_change_cancels_old_notifications_and_reschedules() -> Res
 async fn test_pending_only_counts_notifications() -> Result<()> {
     let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
+    let (ctx, user_ids) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
     let local_date = current_local_date_for_timezone("America/New_York");
@@ -312,7 +246,7 @@ async fn test_pending_only_counts_notifications() -> Result<()> {
     )
     .await?;
 
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
+    run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     let notifications = get_notifications(ctx.database(), user_ids.active).await?;
     let pending_count = notifications
@@ -331,7 +265,7 @@ async fn test_pending_only_counts_notifications() -> Result<()> {
 async fn test_local_date_filters_notifications() -> Result<()> {
     let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
+    let (ctx, user_ids) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
     let local_date_today = target_calendar_date("America/New_York", &fixed_time, 0)?
@@ -356,7 +290,7 @@ async fn test_local_date_filters_notifications() -> Result<()> {
     )
     .await?;
 
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
+    run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     let notifications = get_notifications(ctx.database(), user_ids.active).await?;
     let today_pending_count = notifications
@@ -378,7 +312,7 @@ async fn test_local_date_filters_notifications() -> Result<()> {
 async fn test_timezone_mismatch_not_counted() -> Result<()> {
     let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
-    let (ctx, _studies, user_ids) = setup_clean_database(&clock).await?;
+    let (ctx, user_ids) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
     let local_date = current_local_date_for_timezone("America/New_York");
@@ -397,7 +331,7 @@ async fn test_timezone_mismatch_not_counted() -> Result<()> {
     )
     .await?;
 
-    run_scheduler(&ctx, &mut scheduler, "Active Study", 3).await?;
+    run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     let notifications = get_notifications(ctx.database(), user_ids.active).await?;
     let canceled_count = notifications

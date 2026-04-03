@@ -12,7 +12,6 @@ use bson::oid::ObjectId;
 pub async fn run_scheduler<S, T>(
     ctx: &S,
     scheduler: &mut T,
-    study_name: &str,
     notification_count: i64,
 ) -> Result<()>
 where
@@ -21,7 +20,7 @@ where
 {
     tracing::debug!("finding unscheduled users");
     let users = ctx
-        .find_many_unscheduled_users(study_name, notification_count)
+        .find_many_unscheduled_users(notification_count)
         .await?;
     tracing::debug!("found {} unscheduled users", users.len());
 

@@ -74,7 +74,7 @@ This document describes the **technical architecture patterns** and **implementa
 ```rust
 #[allow(async_fn_in_trait)]
 pub trait UserStore {
-    async fn find_many_unscheduled_users(&self, study_name: &str, expected_count: i64) 
+    async fn find_many_unscheduled_users(&self, expected_count: i64) 
         -> Result<Vec<User>>;
     async fn find_user(&self, oid: &ObjectId) -> Result<Option<User>>;
 }
@@ -110,7 +110,6 @@ Concrete implementations handle MongoDB queries. See `src/db.rs` for details.
 pub async fn run_scheduler<S, T>(
     ctx: &S,
     scheduler: &mut T,
-    study_name: &str,
     notification_count: i64,
 ) -> Result<()>
 where
@@ -200,10 +199,9 @@ impl Clock for MockClock {
 - No need for server-side computation
 
 **Example use case**: The Scheduler uses an aggregation pipeline to:
-1. Find users enrolled in a study
-2. Compute each user's current local date using server-side timezone conversion
-3. Join with notifications collection to count existing notifications for that local date
-4. Filter to users with notification deficit
+1. Compute each user's current local date using server-side timezone conversion
+2. Join with notifications collection to count existing notifications for that local date
+3. Filter to users with notification deficit
 
 **Why aggregation here?**
 - **Performance**: Single database query instead of N+1 queries (fetch users → fetch notifications per user)

@@ -30,14 +30,12 @@ async fn main() -> Result<()> {
             .context("daily notification count is not a number")?,
     };
 
-    let study_name = env::var("STUDY_NAME").context("no study name provided")?;
-
     tracing::debug!("constructing database context");
     let uri = env::var("MONGODB_URI").context("no database connection string found")?;
     let ctx = DatabaseContext::new(&uri).await?;
     let mut scheduler = RandomWindowScheduler::default();
 
-    run_scheduler(&ctx, &mut scheduler, &study_name, notification_count).await?;
+    run_scheduler(&ctx, &mut scheduler, notification_count).await?;
 
     Ok(())
 }

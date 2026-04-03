@@ -67,7 +67,7 @@ impl PushService for NeverCalledMockPushService {
 
 #[tokio::test]
 async fn test_send_notifications_happy_path() -> Result<()> {
-    let (ctx, _studies, user_ids) = setup_clean_database().await?;
+    let (ctx, user_ids) = setup_clean_database().await?;
     let user_id = user_ids.active;
     
     // Create notification scheduled in the past (ready to send)
@@ -101,7 +101,7 @@ async fn test_send_notifications_happy_path() -> Result<()> {
 
 #[tokio::test]
 async fn test_send_notifications_processes_multiple() -> Result<()> {
-    let (ctx, _studies, user_ids) = setup_clean_database().await?;
+    let (ctx, user_ids) = setup_clean_database().await?;
     
     let scheduled_times = vec![
         Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap(),
@@ -143,7 +143,7 @@ async fn test_send_notifications_processes_multiple() -> Result<()> {
 
 #[tokio::test]
 async fn test_send_notifications_partial_failure() -> Result<()> {
-    let (ctx, _studies, user_ids) = setup_clean_database().await?;
+    let (ctx, user_ids) = setup_clean_database().await?;
     let scheduled_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     
     seed_notifications(
@@ -174,7 +174,7 @@ async fn test_send_notifications_partial_failure() -> Result<()> {
 
 #[tokio::test]
 async fn test_send_notifications_timezone_mismatch() -> Result<()> {
-    let (ctx, _studies, user_ids) = setup_clean_database().await?;
+    let (ctx, user_ids) = setup_clean_database().await?;
     let scheduled_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     
     // User has "America/New_York", notification has "America/Los_Angeles"
@@ -202,7 +202,7 @@ async fn test_send_notifications_timezone_mismatch() -> Result<()> {
 
 #[tokio::test]
 async fn test_send_notifications_complete_failure() -> Result<()> {
-    let (ctx, _studies, user_ids) = setup_clean_database().await?;
+    let (ctx, user_ids) = setup_clean_database().await?;
     let scheduled_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     
     seed_notifications(
@@ -232,7 +232,7 @@ async fn test_send_notifications_complete_failure() -> Result<()> {
 
 #[tokio::test]
 async fn test_send_notifications_no_receipts_no_errors() -> Result<()> {
-    let (ctx, _studies, user_ids) = setup_clean_database().await?;
+    let (ctx, user_ids) = setup_clean_database().await?;
     let scheduled_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     
     seed_notifications(
@@ -262,7 +262,7 @@ async fn test_send_notifications_no_receipts_no_errors() -> Result<()> {
 
 #[tokio::test]
 async fn test_send_notifications_user_not_found() -> Result<()> {
-    let (ctx, _studies, _user_ids) = setup_clean_database().await?;
+    let (ctx, _user_ids) = setup_clean_database().await?;
     let nonexistent_user = ObjectId::parse_str("999999999999999999999999")?;
     let scheduled_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     
@@ -290,7 +290,7 @@ async fn test_send_notifications_user_not_found() -> Result<()> {
 
 #[tokio::test]
 async fn test_send_notifications_respects_run_limit() -> Result<()> {
-    let (ctx, _studies, user_ids) = setup_clean_database().await?;
+    let (ctx, user_ids) = setup_clean_database().await?;
     let base_time = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 0).unwrap();
     let scheduled_times: Vec<_> = (0..2100)
         .map(|offset| base_time + Duration::minutes(offset))
