@@ -136,6 +136,15 @@ pub async fn update_user_timezone(
     Ok(())
 }
 
+pub async fn insert_user(ctx: &DatabaseContext, user: mongodb::bson::Document) -> Result<ObjectId> {
+    let result = ctx
+        .database()
+        .collection::<mongodb::bson::Document>("users")
+        .insert_one(user)
+        .await?;
+    Ok(result.inserted_id.as_object_id().unwrap())
+}
+
 async fn seed_users<C: Clock>(ctx: &DatabaseContext, clock: &C) -> Result<SeedUsers> {
     let users_collection = ctx.database().collection("users");
 
@@ -150,10 +159,10 @@ async fn seed_users<C: Clock>(ctx: &DatabaseContext, clock: &C) -> Result<SeedUs
     Ok(SeedUsers { active: active_id })
 }
 
-struct UserBuilder {
+pub struct UserBuilder {
     id: ObjectId,
-    timezone: String,
-    push_tokens: Vec<String>,
+    timezone: Option<String>,
+    push_tokens: Option<Vec<String>>,
     window_start_hour: u32,
     window_period_hours: u32,
     notifications_active: bool,
@@ -161,14 +170,14 @@ struct UserBuilder {
 }
 
 impl UserBuilder {
-    fn new(id_suffix: u32) -> Self {
+    pub fn new(id_suffix: u32) -> Self {
         let id = ObjectId::parse_str(format!("00000000000000000000000{:01}", id_suffix))
             .expect("Valid ObjectId format");
 
         Self {
             id,
-            timezone: "America/New_York".to_string(),
-            push_tokens: vec![format!("push-token-{}", id_suffix)],
+            timezone: Some("America/New_York".to_string()),
+            push_tokens: Some(vec![format!("push-token-{}", id_suffix)]),
             window_start_hour: 9,
             window_period_hours: 8,
             notifications_active: true,
@@ -176,43 +185,71 @@ impl UserBuilder {
         }
     }
 
-    fn timezone(mut self, tz: &str) -> Self {
-        self.timezone = tz.to_string();
+    pub fn timezone(mut self, tz: &str) -> Self {
+        self.timezone = Some(tz.to_string());
         self
     }
 
-    fn base_date(mut self, now: DateTime<Utc>) -> Self {
+    pub fn no_timezone(mut self) -> Self {
+        self.timezone = None;
+        self
+    }
+
+    pub fn no_push_tokens(mut self) -> Self {
+        self.push_tokens = None;
+        self
+    }
+
+    pub fn empty_push_tokens(mut self) -> Self {
+        self.push_tokens = Some(vec![]);
+        self
+    }
+
+    pub fn base_date(mut self, now: DateTime<Utc>) -> Self {
         self.base_date = now;
         self
     }
 
-    fn build(self) -> mongodb::bson::Document {
+    pub fn build(self) -> mongodb::bson::Document {
         use chrono_tz::Tz;
         use mongodb::bson::doc;
 
-        let tz: Tz = self.timezone.parse().expect("Invalid timezone");
+        // Use the timezone for computing userLocalDate if available, else fall back to UTC
+        let tz_str = self.timezone.as_deref().unwrap_or("UTC");
+        let tz: Tz = tz_str.parse().expect("Invalid timezone");
         let user_local_date = self
             .base_date
             .with_timezone(&tz)
             .format("%Y-%m-%d")
             .to_string();
 
-        doc! {
-            "_id": self.id,
-            "settings": {
-                "pushTokens": self.push_tokens,
-                "timezone": self.timezone,
-                "notifications": {
-                    "random": {
-                        "start": { "hours": self.window_start_hour as i32, "minutes": 0 },
-                        "periodHours": self.window_period_hours as i32,
-                        "active": self.notifications_active,
-                        "snoozeDuration": 600,
-                        "snoozeLimit": 6
-                    }
+        let mut settings = doc! {
+            "notifications": {
+                "random": {
+                    "start": { "hours": self.window_start_hour as i32, "minutes": 0 },
+                    "periodHours": self.window_period_hours as i32,
+                    "active": self.notifications_active,
+                    "snoozeDuration": 600,
+                    "snoozeLimit": 6
                 }
             },
             "userLocalDate": user_local_date,
+        };
+
+        if let Some(tz) = self.timezone {
+            settings.insert("timezone", tz);
+        }
+
+        match self.push_tokens {
+            Some(tokens) => {
+                settings.insert("pushTokens", tokens);
+            }
+            None => {}
+        }
+
+        doc! {
+            "_id": self.id,
+            "settings": settings,
         }
     }
 }

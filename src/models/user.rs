@@ -56,6 +56,7 @@ pub struct NotificationSettings {
 #[serde(rename_all = "camelCase")]
 pub struct UserSettings {
     notifications: NotificationSettings,
+    #[serde(default)]
     push_tokens: Vec<String>,
     timezone: String,
 }
@@ -427,5 +428,50 @@ mod tests {
 
         let invalid_leap = create_user_with_date("2023-02-29");
         assert!(invalid_leap.is_err());
+    }
+
+    fn create_user_without_push_tokens() -> serde_json::Result<User> {
+        let json_value = json!({
+            "_id": ObjectId::new(),
+            "settings": {
+                "timezone": "UTC",
+                "notifications": {
+                    "random": {
+                        "start": { "hours": 8, "minutes": 0 },
+                        "periodHours": 8,
+                        "active": true
+                    }
+                }
+            }
+        });
+        serde_json::from_value(json_value)
+    }
+
+    #[test]
+    fn test_push_tokens_field_missing() {
+        let user = create_user_without_push_tokens()
+            .expect("Failed to deserialize user without pushTokens");
+        assert_eq!(user.push_tokens(), &[] as &[String]);
+    }
+
+    #[test]
+    fn test_push_tokens_field_empty() {
+        let json_value = json!({
+            "_id": ObjectId::new(),
+            "settings": {
+                "pushTokens": [],
+                "timezone": "UTC",
+                "notifications": {
+                    "random": {
+                        "start": { "hours": 8, "minutes": 0 },
+                        "periodHours": 8,
+                        "active": true
+                    }
+                }
+            }
+        });
+        let user: User = serde_json::from_value(json_value)
+            .expect("Failed to deserialize user with empty pushTokens");
+        assert_eq!(user.push_tokens(), &[] as &[String]);
     }
 }

@@ -3,9 +3,10 @@ mod common_scheduler;
 use anyhow::Result;
 use chrono::{TimeZone, Timelike, Utc};
 use common_scheduler::{
-    current_local_date_for_timezone, get_notifications, seed_notifications, setup_clean_database,
-    update_user_timezone, FixedClock,
+    current_local_date_for_timezone, get_notifications, insert_user, seed_notifications,
+    setup_clean_database, update_user_timezone, FixedClock, UserBuilder,
 };
+use mongodb::bson::{doc, oid::ObjectId};
 use futures_util::TryStreamExt;
 use notifications_v2::scheduler::{
     runner::run_scheduler, utils::target_calendar_date, RandomWindowScheduler,
@@ -353,6 +354,110 @@ async fn test_timezone_mismatch_not_counted() -> Result<()> {
     let expected_pending = 3;
     let actual_pending = pending_count;
     assert_eq!(actual_pending, expected_pending);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_user_without_timezone_not_scheduled() -> Result<()> {
+    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
+    let clock = FixedClock::new(fixed_time);
+    let (ctx, _) = setup_clean_database(&clock).await?;
+    let mut scheduler = RandomWindowScheduler::with_clock(clock);
+
+    let user = UserBuilder::new(2).no_timezone().base_date(fixed_time).build();
+    let user_id = insert_user(&ctx, user).await?;
+
+    run_scheduler(&ctx, &mut scheduler, 1).await?;
+
+    let notifications = get_notifications(ctx.database(), user_id).await?;
+    assert_eq!(notifications.len(), 0);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_user_without_push_tokens_not_scheduled() -> Result<()> {
+    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
+    let clock = FixedClock::new(fixed_time);
+    let (ctx, _) = setup_clean_database(&clock).await?;
+    let mut scheduler = RandomWindowScheduler::with_clock(clock);
+
+    let user = UserBuilder::new(2)
+        .timezone("America/New_York")
+        .no_push_tokens()
+        .base_date(fixed_time)
+        .build();
+    let user_id = insert_user(&ctx, user).await?;
+
+    run_scheduler(&ctx, &mut scheduler, 1).await?;
+
+    let notifications = get_notifications(ctx.database(), user_id).await?;
+    assert_eq!(notifications.len(), 0);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_user_with_empty_push_tokens_not_scheduled() -> Result<()> {
+    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
+    let clock = FixedClock::new(fixed_time);
+    let (ctx, _) = setup_clean_database(&clock).await?;
+    let mut scheduler = RandomWindowScheduler::with_clock(clock);
+
+    let user = UserBuilder::new(2)
+        .timezone("America/New_York")
+        .empty_push_tokens()
+        .base_date(fixed_time)
+        .build();
+    let user_id = insert_user(&ctx, user).await?;
+
+    run_scheduler(&ctx, &mut scheduler, 1).await?;
+
+    let notifications = get_notifications(ctx.database(), user_id).await?;
+    assert_eq!(notifications.len(), 0);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn test_user_whose_window_has_passed_is_skipped() -> Result<()> {
+    // Fixed clock: 12:00 UTC = 08:00 America/New_York
+    let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
+    let clock = FixedClock::new(fixed_time);
+    let (ctx, user_ids) = setup_clean_database(&clock).await?;
+    let mut scheduler = RandomWindowScheduler::with_clock(clock);
+
+    // User with window 00:00-02:00 America/New_York = 04:00-06:00 UTC.
+    // By 12:00 UTC the window has fully passed, so there are no available slots.
+    let past_window_user = doc! {
+        "_id": ObjectId::parse_str("000000000000000000000002").unwrap(),
+        "settings": {
+            "pushTokens": ["push-token-2"],
+            "timezone": "America/New_York",
+            "notifications": {
+                "random": {
+                    "start": { "hours": 0, "minutes": 0 },
+                    "periodHours": 2,
+                    "active": true,
+                    "snoozeDuration": 600,
+                    "snoozeLimit": 6
+                }
+            }
+        }
+    };
+    let past_window_user_id = insert_user(&ctx, past_window_user).await?;
+
+    // run_scheduler must not return an error despite the past-window user
+    run_scheduler(&ctx, &mut scheduler, 1).await?;
+
+    // The normal user (seeded by setup_clean_database) gets scheduled
+    let normal_notifications = get_notifications(ctx.database(), user_ids.active).await?;
+    assert_eq!(normal_notifications.len(), 1);
+
+    // The past-window user is silently skipped
+    let past_notifications = get_notifications(ctx.database(), past_window_user_id).await?;
+    assert_eq!(past_notifications.len(), 0);
 
     Ok(())
 }

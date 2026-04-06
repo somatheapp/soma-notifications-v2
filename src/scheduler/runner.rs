@@ -52,7 +52,13 @@ where
             .await?;
         tracing::debug!("notifications cancelled");
 
-        let scheduled_times = scheduler.schedule_for_user(&user, notification_count)?;
+        let scheduled_times = match scheduler.schedule_for_user(&user, notification_count) {
+            Ok(times) => times,
+            Err(e) => {
+                tracing::warn!("unable to schedule user, skipping: {}", e);
+                continue;
+            }
+        };
         tracing::debug!("scheduled times {:?}", scheduled_times);
 
         let notifications: Vec<Notification> = scheduled_times

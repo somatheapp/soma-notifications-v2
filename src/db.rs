@@ -60,6 +60,14 @@ impl UserStore for DatabaseContext {
         let users_collection = self.database.collection::<User>("users");
 
         let pipeline = [
+            // 0. Skip users that can't be scheduled: no timezone means we can't compute a
+            //    schedule, no push tokens means we can't deliver notifications.
+            doc! {
+                "$match": {
+                    "settings.timezone": { "$exists": true, "$ne": "" },
+                    "settings.pushTokens": { "$exists": true, "$not": { "$size": 0 } }
+                }
+            },
             // 1. Figure out what today is for the user
             doc! {
                 "$addFields": {
