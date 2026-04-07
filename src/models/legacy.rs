@@ -1,11 +1,14 @@
 use anyhow::{Context, Result};
+use bson::serde_helpers::datetime::FromChrono04DateTime;
 use chrono::{DateTime, TimeZone, Utc};
 use mongodb::bson::oid::ObjectId;
 use serde::{Deserialize, Serialize};
+use serde_with::serde_as;
 use uuid::Uuid;
 
 use crate::models::{notification::Notification, user::User};
 
+#[serde_as]
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct LegacyNotificationTimes {
@@ -14,11 +17,11 @@ pub struct LegacyNotificationTimes {
     pub notifications: Vec<ObjectId>,
     pub user: ObjectId,
     pub uuid: String,
-    #[serde(with = "mongodb::bson::serde_helpers::chrono_datetime_as_bson_datetime")]
+    #[serde_as(as = "FromChrono04DateTime")]
     pub start: DateTime<Utc>,
-    #[serde(with = "mongodb::bson::serde_helpers::chrono_datetime_as_bson_datetime")]
+    #[serde_as(as = "FromChrono04DateTime")]
     pub end: DateTime<Utc>,
-    #[serde(with = "chrono_vec_datetime_as_bson_datetime")]
+    #[serde_as(as = "Vec<FromChrono04DateTime>")]
     pub times: Vec<DateTime<Utc>>,
 }
 
@@ -52,34 +55,5 @@ impl LegacyNotificationTimes {
             end: end_utc,
             times,
         })
-    }
-}
-
-mod chrono_vec_datetime_as_bson_datetime {
-    use chrono::{DateTime, Utc};
-    use mongodb::bson::serde_helpers::chrono_datetime_as_bson_datetime;
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S>(values: &[DateTime<Utc>], serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        // We define a local wrapper to use the single-item serializer in a loop
-        #[derive(Serialize)]
-        struct Wrapper<'a>(#[serde(with = "chrono_datetime_as_bson_datetime")] &'a DateTime<Utc>);
-
-        let wrapped: Vec<Wrapper> = values.iter().map(Wrapper).collect();
-        wrapped.serialize(serializer)
-    }
-
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<DateTime<Utc>>, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        #[derive(Deserialize)]
-        struct Wrapper(#[serde(with = "chrono_datetime_as_bson_datetime")] DateTime<Utc>);
-
-        let wrapped: Vec<Wrapper> = Vec::deserialize(deserializer)?;
-        Ok(wrapped.into_iter().map(|w| w.0).collect())
     }
 }

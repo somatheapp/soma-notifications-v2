@@ -1,6 +1,5 @@
 use anyhow::Result;
 use chrono::{DateTime, Utc};
-use chrono_tz::Tz;
 use futures_util::TryStreamExt;
 use mongodb::{
     bson::{doc, oid::ObjectId},
@@ -58,7 +57,6 @@ pub async fn seed_notifications(
         "canceled" => NotificationStatus::Canceled,
         "partial-failure" => NotificationStatus::PartialFailure,
         "in-flight" => NotificationStatus::InFlight,
-        "completed" => NotificationStatus::Completed,
         _ => NotificationStatus::Pending,
     };
 
@@ -140,9 +138,6 @@ impl UserBuilder {
     }
 
     fn build(self) -> mongodb::bson::Document {
-        let tz: Tz = self.timezone.parse().expect("Invalid timezone");
-        let user_local_date = Utc::now().with_timezone(&tz).format("%Y-%m-%d").to_string();
-
         doc! {
             "_id": self.id,
             "settings": {
@@ -158,7 +153,6 @@ impl UserBuilder {
                     }
                 }
             },
-            "userLocalDate": user_local_date,
         }
     }
 }

@@ -2,7 +2,8 @@ use crate::models::{
     legacy::LegacyNotificationTimes, notification::Notification, user::User,
 };
 use anyhow::{anyhow, Result};
-use futures_util::{stream::StreamExt, TryStreamExt};
+use chrono::NaiveDate;
+use futures_util::TryStreamExt;
 use mongodb::{
     bson::{self, doc, oid::ObjectId},
     options::{ClientOptions, ReplaceOneModel, ReturnDocument, WriteModel},
@@ -46,7 +47,7 @@ impl DatabaseContext {
 
 #[allow(async_fn_in_trait)]
 pub trait UserStore {
-    async fn find_many_unscheduled_users(&self, expected_count: i64) -> Result<Vec<User>>;
+    async fn find_schedulable_users(&self) -> Result<Vec<User>>;
     async fn find_user(&self, oid: &ObjectId) -> Result<Option<User>>;
 }
 
@@ -56,74 +57,19 @@ impl UserStore for DatabaseContext {
         Ok(users_collection.find_one(doc! { "_id": oid }).await?)
     }
 
-    async fn find_many_unscheduled_users(&self, expected_count: i64) -> Result<Vec<User>> {
+    async fn find_schedulable_users(&self) -> Result<Vec<User>> {
         let users_collection = self.database.collection::<User>("users");
 
-        let pipeline = [
-            // 0. Skip users that can't be scheduled: no timezone means we can't compute a
-            //    schedule, no push tokens means we can't deliver notifications.
-            doc! {
-                "$match": {
-                    "settings.timezone": { "$exists": true, "$ne": "" },
-                    "settings.pushTokens": { "$exists": true, "$not": { "$size": 0 } }
-                }
-            },
-            // 1. Figure out what today is for the user
-            doc! {
-                "$addFields": {
-                    "userLocalDate": {
-                        "$dateToString": {
-                            "date": "$$NOW",
-                            "timezone": "$settings.timezone",
-                            "format": "%Y-%m-%d"
-                        }
-                    }
-                }
-            },
-            // 2. Find all notifications for the current day
-            doc! {
-                "$lookup": {
-                    "from": "notifications",
-                    "let": {
-                        "u_id":"$_id",
-                        "u_tz": "$settings.timezone",
-                        "local_day": "$userLocalDate"
-                    },
-                    "pipeline": [
-                        doc! {
-                            "$match": {
-                                "$expr": {
-                                    "$and": [
-                                        doc! { "$eq": ["$user", "$$u_id"] },
-                                        doc! { "$eq": ["$localDate", "$$local_day"] },
-                                        doc! { "$eq": ["$status", "pending"] },
-                                        doc! { "$eq": ["$timezoneWhenScheduled", "$$u_tz"] }
-                                    ]
-                                }
-                            }
-                        }
-                    ],
-                    "as": "current_jobs"
-                }
-            },
-            // 3. Match all users that don't have the right amount of notifications
-            doc! {
-                "$match": {
-                    "$expr": {
-                        "$lt": [{ "$size": "$current_jobs" }, expected_count]
-                    }
-                }
-            },
-        ];
+        // Skip users that can't be scheduled: no timezone means we can't compute a
+        // schedule, no push tokens means we can't deliver notifications.
+        let cursor = users_collection
+            .find(doc! {
+                "settings.timezone": { "$exists": true, "$ne": "" },
+                "settings.pushTokens": { "$exists": true, "$not": { "$size": 0 } }
+            })
+            .await?;
 
-        let mut cursor = users_collection.aggregate(pipeline).await?;
-        let mut results = Vec::new();
-
-        while let Some(doc) = cursor.next().await {
-            let user: User = mongodb::bson::from_document(doc?)?;
-            results.push(user);
-        }
-
+        let results: Vec<User> = cursor.try_collect().await?;
         Ok(results)
     }
 }
@@ -132,7 +78,11 @@ impl UserStore for DatabaseContext {
 pub trait NotificationStore {
     async fn find_one_notification(&self, oid: &ObjectId) -> Result<Option<Notification>>;
     async fn find_one_pending_notification(&self) -> Result<Option<Notification>>;
-    async fn find_many_notifications_by_user(&self, user: &User) -> Result<Vec<Notification>>;
+    async fn find_many_notifications_by_user_and_date(
+        &self,
+        user: &User,
+        date: NaiveDate,
+    ) -> Result<Vec<Notification>>;
     async fn update_one_notification(&self, notification: &Notification) -> Result<()>;
     async fn update_many_notifications(&self, notifications: Vec<Notification>) -> Result<()>;
     async fn insert_many_notifications(&self, notifications: Vec<Notification>) -> Result<()>;
@@ -190,7 +140,7 @@ impl NotificationStore for DatabaseContext {
         tracing::debug!("found notification {:?}", result);
 
         if let Some(doc) = result {
-            let notification: Notification = mongodb::bson::from_document(doc).map_err(|e| {
+            let notification: Notification = bson::deserialize_from_document(doc).map_err(|e| {
                 tracing::error!("Deserialization failed: {}", e);
                 e
             })?;
@@ -200,10 +150,15 @@ impl NotificationStore for DatabaseContext {
         }
     }
 
-    async fn find_many_notifications_by_user(&self, user: &User) -> Result<Vec<Notification>> {
+    async fn find_many_notifications_by_user_and_date(
+        &self,
+        user: &User,
+        date: NaiveDate,
+    ) -> Result<Vec<Notification>> {
         let notifications_collection = self.database.collection::<Notification>("notifications");
+        let date_str = date.format("%Y-%m-%d").to_string();
         let cursor = notifications_collection
-            .find(doc! { "user": user.id() })
+            .find(doc! { "user": user.id(), "localDate": date_str })
             .await?;
         let notifications: Vec<Notification> = cursor.try_collect().await?;
         Ok(notifications)
@@ -230,7 +185,7 @@ impl NotificationStore for DatabaseContext {
                 let notification_id =
                     n.id.ok_or_else(|| anyhow::anyhow!("notification id is required for update"))?;
                 let filter = doc! { "_id": notification_id };
-                let replacement = bson::to_document(&n)?;
+                let replacement = bson::serialize_to_document(&n)?;
 
                 let model = ReplaceOneModel::builder()
                     .namespace(namespace.clone())

@@ -3,13 +3,13 @@ mod common_scheduler;
 use anyhow::Result;
 use chrono::{TimeZone, Timelike, Utc};
 use common_scheduler::{
-    current_local_date_for_timezone, get_notifications, insert_user, seed_notifications,
-    setup_clean_database, update_user_timezone, FixedClock, UserBuilder,
+    get_notifications, insert_user, local_date_at, seed_notifications, setup_clean_database,
+    update_user_timezone, FixedClock, UserBuilder,
 };
 use mongodb::bson::{doc, oid::ObjectId};
 use futures_util::TryStreamExt;
 use notifications_v2::scheduler::{
-    runner::run_scheduler, utils::target_calendar_date, RandomWindowScheduler,
+    runner::run_scheduler, utils::local_today, RandomWindowScheduler,
 };
 
 #[tokio::test]
@@ -56,7 +56,7 @@ async fn test_happy_path_user_gets_scheduled() -> Result<()> {
         assert_eq!(timezone, "America/New_York");
     }
 
-    let expected_local_date = target_calendar_date("America/New_York", &fixed_time, 0)?
+    let expected_local_date = local_today("America/New_York", &fixed_time)?
         .format("%Y-%m-%d")
         .to_string();
 
@@ -107,7 +107,7 @@ async fn test_already_scheduled_users_not_rescheduled() -> Result<()> {
 
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
-    let local_date = current_local_date_for_timezone("America/New_York");
+    let local_date = local_date_at(&fixed_time, "America/New_York");
 
     let scheduled_times = vec![
         Utc.with_ymd_and_hms(2026, 3, 25, 14, 0, 0).unwrap(),
@@ -226,38 +226,44 @@ async fn test_timezone_change_cancels_old_notifications_and_reschedules() -> Res
 }
 
 #[tokio::test]
-async fn test_pending_only_counts_notifications() -> Result<()> {
+async fn test_sent_notifications_count_toward_daily_quota() -> Result<()> {
+    // Verifies that leaf-status notifications (e.g. "sent") count against the daily quota,
+    // so the scheduler only fills the remaining slots rather than scheduling a full new batch.
     let fixed_time = Utc.with_ymd_and_hms(2026, 3, 25, 12, 0, 0).unwrap();
     let clock = FixedClock::new(fixed_time);
     let (ctx, user_ids) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
-    let local_date = current_local_date_for_timezone("America/New_York");
-    let scheduled_times = vec![
-        Utc.with_ymd_and_hms(2026, 3, 25, 14, 0, 0).unwrap(),
-        Utc.with_ymd_and_hms(2026, 3, 25, 17, 0, 0).unwrap(),
-    ];
+    let local_date = local_date_at(&fixed_time, "America/New_York");
+    // Seed 1 already-sent notification for today
     seed_notifications(
         &ctx,
         user_ids.active,
-        scheduled_times,
+        vec![Utc.with_ymd_and_hms(2026, 3, 25, 14, 0, 0).unwrap()],
         &local_date,
         "America/New_York",
         Some("sent"),
     )
     .await?;
 
+    // Run scheduler with notification_count=3; 1 is already sent, so only 2 should be added
     run_scheduler(&ctx, &mut scheduler, 3).await?;
 
     let notifications = get_notifications(ctx.database(), user_ids.active).await?;
+    let total_count = notifications.len();
+    let sent_count = notifications
+        .iter()
+        .filter(|n| n.get_str("status").ok() == Some("sent"))
+        .count();
     let pending_count = notifications
         .iter()
         .filter(|n| n.get_str("status").ok() == Some("pending"))
         .count();
 
-    let expected_pending = 3;
-    let actual_pending = pending_count;
-    assert_eq!(actual_pending, expected_pending);
+    // Total should be exactly 3: 1 sent + 2 new pending
+    assert_eq!(total_count, 3, "expected 3 total notifications, got {}", total_count);
+    assert_eq!(sent_count, 1, "expected 1 sent notification, got {}", sent_count);
+    assert_eq!(pending_count, 2, "expected 2 pending notifications, got {}", pending_count);
 
     Ok(())
 }
@@ -269,10 +275,12 @@ async fn test_local_date_filters_notifications() -> Result<()> {
     let (ctx, user_ids) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
-    let local_date_today = target_calendar_date("America/New_York", &fixed_time, 0)?
+    let local_date_today = local_today("America/New_York", &fixed_time)?
         .format("%Y-%m-%d")
         .to_string();
-    let local_date_yesterday = target_calendar_date("America/New_York", &fixed_time, -1)?
+    let local_date_yesterday = local_today("America/New_York", &fixed_time)?
+        .pred_opt()
+        .unwrap()
         .format("%Y-%m-%d")
         .to_string();
 
@@ -316,7 +324,7 @@ async fn test_timezone_mismatch_not_counted() -> Result<()> {
     let (ctx, user_ids) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
-    let local_date = current_local_date_for_timezone("America/New_York");
+    let local_date = local_date_at(&fixed_time, "America/New_York");
     let scheduled_times = vec![
         Utc.with_ymd_and_hms(2026, 3, 25, 14, 0, 0).unwrap(),
         Utc.with_ymd_and_hms(2026, 3, 25, 17, 0, 0).unwrap(),
@@ -365,7 +373,7 @@ async fn test_user_without_timezone_not_scheduled() -> Result<()> {
     let (ctx, _) = setup_clean_database(&clock).await?;
     let mut scheduler = RandomWindowScheduler::with_clock(clock);
 
-    let user = UserBuilder::new(2).no_timezone().base_date(fixed_time).build();
+    let user = UserBuilder::new(2).no_timezone().build();
     let user_id = insert_user(&ctx, user).await?;
 
     run_scheduler(&ctx, &mut scheduler, 1).await?;
@@ -386,7 +394,6 @@ async fn test_user_without_push_tokens_not_scheduled() -> Result<()> {
     let user = UserBuilder::new(2)
         .timezone("America/New_York")
         .no_push_tokens()
-        .base_date(fixed_time)
         .build();
     let user_id = insert_user(&ctx, user).await?;
 
@@ -408,7 +415,6 @@ async fn test_user_with_empty_push_tokens_not_scheduled() -> Result<()> {
     let user = UserBuilder::new(2)
         .timezone("America/New_York")
         .empty_push_tokens()
-        .base_date(fixed_time)
         .build();
     let user_id = insert_user(&ctx, user).await?;
 

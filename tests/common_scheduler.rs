@@ -9,7 +9,7 @@ pub struct SeedUsers {
 }
 
 pub async fn setup_clean_database<C: Clock>(
-    clock: &C,
+    _clock: &C,
 ) -> Result<(DatabaseContext, SeedUsers)> {
     let uri = std::env::var("MONGODB_URI").unwrap_or("mongodb://localhost:27017".into());
     let client = Client::with_uri_str(uri).await.unwrap();
@@ -30,7 +30,7 @@ pub async fn setup_clean_database<C: Clock>(
 
     let ctx = DatabaseContext::from_client_and_database(client, database);
 
-    let users = seed_users(&ctx, clock).await?;
+    let users = seed_users(&ctx).await?;
 
     Ok((ctx, users))
 }
@@ -56,7 +56,6 @@ pub async fn seed_notifications(
         "canceled" => NotificationStatus::Canceled,
         "partial-failure" => NotificationStatus::PartialFailure,
         "in-flight" => NotificationStatus::InFlight,
-        "completed" => NotificationStatus::Completed,
         _ => NotificationStatus::Pending,
     };
 
@@ -111,11 +110,10 @@ impl Clock for FixedClock {
     }
 }
 
-pub fn current_local_date_for_timezone(tz_str: &str) -> String {
+pub fn local_date_at(time: &chrono::DateTime<chrono::Utc>, tz_str: &str) -> String {
     use chrono_tz::Tz;
-    let now = chrono::Utc::now();
     let tz: Tz = tz_str.parse().expect("Invalid timezone string");
-    now.with_timezone(&tz).format("%Y-%m-%d").to_string()
+    time.with_timezone(&tz).format("%Y-%m-%d").to_string()
 }
 
 pub async fn update_user_timezone(
@@ -145,13 +143,12 @@ pub async fn insert_user(ctx: &DatabaseContext, user: mongodb::bson::Document) -
     Ok(result.inserted_id.as_object_id().unwrap())
 }
 
-async fn seed_users<C: Clock>(ctx: &DatabaseContext, clock: &C) -> Result<SeedUsers> {
+async fn seed_users(ctx: &DatabaseContext) -> Result<SeedUsers> {
     let users_collection = ctx.database().collection("users");
 
     let active_id = ObjectId::parse_str("000000000000000000000001").unwrap();
     let active_user = UserBuilder::new(1)
         .timezone("America/New_York")
-        .base_date(clock.now())
         .build();
 
     users_collection.insert_one(active_user).await?;
@@ -166,7 +163,6 @@ pub struct UserBuilder {
     window_start_hour: u32,
     window_period_hours: u32,
     notifications_active: bool,
-    base_date: DateTime<Utc>,
 }
 
 impl UserBuilder {
@@ -181,7 +177,6 @@ impl UserBuilder {
             window_start_hour: 9,
             window_period_hours: 8,
             notifications_active: true,
-            base_date: Utc::now(),
         }
     }
 
@@ -205,23 +200,8 @@ impl UserBuilder {
         self
     }
 
-    pub fn base_date(mut self, now: DateTime<Utc>) -> Self {
-        self.base_date = now;
-        self
-    }
-
     pub fn build(self) -> mongodb::bson::Document {
-        use chrono_tz::Tz;
         use mongodb::bson::doc;
-
-        // Use the timezone for computing userLocalDate if available, else fall back to UTC
-        let tz_str = self.timezone.as_deref().unwrap_or("UTC");
-        let tz: Tz = tz_str.parse().expect("Invalid timezone");
-        let user_local_date = self
-            .base_date
-            .with_timezone(&tz)
-            .format("%Y-%m-%d")
-            .to_string();
 
         let mut settings = doc! {
             "notifications": {
@@ -233,7 +213,6 @@ impl UserBuilder {
                     "snoozeLimit": 6
                 }
             },
-            "userLocalDate": user_local_date,
         };
 
         if let Some(tz) = self.timezone {

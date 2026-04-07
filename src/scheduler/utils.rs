@@ -2,16 +2,9 @@ use anyhow::Result;
 use chrono::{DateTime, Duration, NaiveDate, NaiveTime, TimeZone, Utc};
 use chrono_tz::Tz;
 
-pub fn target_calendar_date(
-    timezone_str: &str,
-    now: &DateTime<Utc>,
-    offset: i64,
-) -> Result<NaiveDate> {
+pub fn local_today(timezone_str: &str, now: &DateTime<Utc>) -> Result<NaiveDate> {
     let tz: Tz = timezone_str.parse()?;
-    let local_now = now.with_timezone(&tz);
-    let local_date = (local_now + Duration::days(offset)).date_naive();
-
-    Ok(local_date)
+    Ok(now.with_timezone(&tz).date_naive())
 }
 
 pub fn to_utc_moment(
@@ -119,21 +112,22 @@ mod tests {
     }
 
     #[test]
-    fn test_target_calendar_date() {
+    fn test_local_today() {
+        // 2026-01-02 12:56:04 UTC = 2026-01-02 07:56:04 America/New_York
         let datetime = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 12:56:04", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
-        let expected = NaiveDate::from_ymd_opt(2026, 1, 3).unwrap();
-        let actual = target_calendar_date("America/New_York", &datetime, 1).unwrap();
+        let expected = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
+        let actual = local_today("America/New_York", &datetime).unwrap();
         assert_eq!(expected, actual)
     }
 
     #[test]
-    fn test_target_calendar_date_invalid_tz() {
+    fn test_local_today_invalid_tz() {
         let datetime = Utc.from_utc_datetime(
             &NaiveDateTime::parse_from_str("2026-01-02 04:56:04", "%Y-%m-%d %H:%M:%S").unwrap(),
         );
-        let actual = target_calendar_date("Mars/Not_A_Timezone", &datetime, 1);
+        let actual = local_today("Mars/Not_A_Timezone", &datetime);
         assert!(actual.is_err())
     }
 

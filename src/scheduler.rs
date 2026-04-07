@@ -3,7 +3,7 @@ use crate::{
     scheduler::{
         clock::{Clock, SystemClock},
         selector::{DateSelector, RandomSelector},
-        utils::{filter_dates_by_window, generate_dates, target_calendar_date, to_utc_moment},
+        utils::{filter_dates_by_window, generate_dates, local_today, to_utc_moment},
     },
 };
 use anyhow::Result;
@@ -15,6 +15,7 @@ pub mod selector;
 pub mod utils;
 
 pub trait NotificationScheduler {
+    fn now(&self) -> DateTime<Utc>;
     fn schedule_for_user(
         &mut self,
         user: &User,
@@ -82,12 +83,16 @@ impl<C: Clock> RandomWindowScheduler<C> {
 }
 
 impl<C: Clock> NotificationScheduler for RandomWindowScheduler<C> {
+    fn now(&self) -> DateTime<Utc> {
+        self.clock.now()
+    }
+
     fn schedule_for_user(
         &mut self,
         user: &User,
         daily_notifications: i64,
     ) -> Result<Vec<DateTime<Utc>>> {
-        let target_date = target_calendar_date(user.timezone(), &self.clock.now(), 0)?;
+        let target_date = local_today(user.timezone(), &self.clock.now())?;
 
         let timezone = user.timezone();
         let start_time = user.start_time()?;
