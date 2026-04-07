@@ -99,9 +99,7 @@ async fn seed_users(ctx: &DatabaseContext) -> Result<SeedUsers> {
     let users_collection = ctx.database().collection("users");
 
     let active_id = ObjectId::parse_str("000000000000000000000001").unwrap();
-    let active_user = UserBuilder::new(1)
-        .timezone("America/New_York")
-        .build();
+    let active_user = UserBuilder::new(1).timezone("America/New_York").build();
 
     users_collection.insert_one(active_user).await?;
 

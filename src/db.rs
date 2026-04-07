@@ -1,6 +1,4 @@
-use crate::models::{
-    legacy::LegacyNotificationTimes, notification::Notification, user::User,
-};
+use crate::models::{legacy::LegacyNotificationTimes, notification::Notification, user::User};
 use anyhow::{anyhow, Result};
 use chrono::NaiveDate;
 use futures_util::TryStreamExt;

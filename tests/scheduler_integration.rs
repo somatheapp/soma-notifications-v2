@@ -6,8 +6,8 @@ use common_scheduler::{
     get_notifications, insert_user, local_date_at, seed_notifications, setup_clean_database,
     update_user_timezone, FixedClock, UserBuilder,
 };
-use mongodb::bson::{doc, oid::ObjectId};
 use futures_util::TryStreamExt;
+use mongodb::bson::{doc, oid::ObjectId};
 use notifications_v2::scheduler::{
     runner::run_scheduler, utils::local_today, RandomWindowScheduler,
 };
@@ -261,9 +261,21 @@ async fn test_sent_notifications_count_toward_daily_quota() -> Result<()> {
         .count();
 
     // Total should be exactly 3: 1 sent + 2 new pending
-    assert_eq!(total_count, 3, "expected 3 total notifications, got {}", total_count);
-    assert_eq!(sent_count, 1, "expected 1 sent notification, got {}", sent_count);
-    assert_eq!(pending_count, 2, "expected 2 pending notifications, got {}", pending_count);
+    assert_eq!(
+        total_count, 3,
+        "expected 3 total notifications, got {}",
+        total_count
+    );
+    assert_eq!(
+        sent_count, 1,
+        "expected 1 sent notification, got {}",
+        sent_count
+    );
+    assert_eq!(
+        pending_count, 2,
+        "expected 2 pending notifications, got {}",
+        pending_count
+    );
 
     Ok(())
 }

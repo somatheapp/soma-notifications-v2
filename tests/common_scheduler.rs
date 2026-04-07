@@ -8,9 +8,7 @@ pub struct SeedUsers {
     pub active: ObjectId,
 }
 
-pub async fn setup_clean_database<C: Clock>(
-    _clock: &C,
-) -> Result<(DatabaseContext, SeedUsers)> {
+pub async fn setup_clean_database<C: Clock>(_clock: &C) -> Result<(DatabaseContext, SeedUsers)> {
     let uri = std::env::var("MONGODB_URI").unwrap_or("mongodb://localhost:27017".into());
     let client = Client::with_uri_str(uri).await.unwrap();
 
@@ -147,9 +145,7 @@ async fn seed_users(ctx: &DatabaseContext) -> Result<SeedUsers> {
     let users_collection = ctx.database().collection("users");
 
     let active_id = ObjectId::parse_str("000000000000000000000001").unwrap();
-    let active_user = UserBuilder::new(1)
-        .timezone("America/New_York")
-        .build();
+    let active_user = UserBuilder::new(1).timezone("America/New_York").build();
 
     users_collection.insert_one(active_user).await?;
 

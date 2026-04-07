@@ -9,11 +9,7 @@ use crate::{
 use anyhow::Result;
 use mongodb::bson::oid::ObjectId;
 
-pub async fn run_scheduler<S, T>(
-    ctx: &S,
-    scheduler: &mut T,
-    notification_count: i64,
-) -> Result<()>
+pub async fn run_scheduler<S, T>(ctx: &S, scheduler: &mut T, notification_count: i64) -> Result<()>
 where
     S: UserStore + NotificationStore + LegacyNotificationTimesStore,
     T: NotificationScheduler,
@@ -70,11 +66,7 @@ where
             }
         }
 
-        tracing::debug!(
-            "active: {}, to_cancel: {}",
-            active_count,
-            to_cancel.len()
-        );
+        tracing::debug!("active: {}, to_cancel: {}", active_count, to_cancel.len());
 
         let canceled: Vec<Notification> = to_cancel
             .into_iter()
